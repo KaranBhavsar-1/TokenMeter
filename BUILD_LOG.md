@@ -1,14 +1,53 @@
 
-## Day — Phase 2: Workload Input System
+# Meterline Build Log
 
-- Date: 17 December 2026
-- Hours worked: [Enter actual hours]
-- Shipped:
-  - Created workload data schema and model catalog.
-  - Built a multi-workload form.
-  - Added provider-based model filtering.
-  - Added validation and localStorage persistence.
-  - Added reset and continue actions.
-- Learned: React Hook Form, Zod validation, and browser localStorage.
-- Stuck: [Record actual issues, or write "None"]
-- Tomorrow: [Record your actual next task]
+## Phase 4
+
+### Step 1: Baseline calculator
+
+Implemented:
+- Monthly token calculations
+- Input/output cost calculations
+- Individual workload cost
+- Multi-workload baseline
+- Display-only currency rounding
+
+Validation:
+- TypeScript check passed
+- 7 calculation tests passed
+
+### Step 2: Eligibility and downgrade
+
+Implemented:
+- Quality tier filtering
+- Frontier protection
+- Top three eligible model options
+
+### Step 3: Optimization levers
+
+Implemented:
+- Prompt caching
+- Batch pricing
+- Routing scenario
+- Committed capacity assumption
+
+### Step 4: Orchestration
+
+Implemented:
+- Non-overlapping synchronous and batch segments
+- Alternative routing scenario
+- Single committed-capacity application
+- Detailed assumptions and unsupported optimization reporting
+
+### Known limitations
+
+- Quality tiers are not task-specific benchmarks.
+- Cache hit rate is an 80% scenario assumption.
+- Cache storage pricing is not estimated when its billing unit is unavailable.
+- Routing uses an illustrative 30% easy-request share.
+- Committed capacity is an assignment assumption, not a verified provider offer.
+- Fractional request shares represent expected volume.
+
+### Validation
+
+Full validation pending.

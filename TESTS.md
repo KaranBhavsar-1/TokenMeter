@@ -1,25 +1,42 @@
 
-# Test Log
+# Meterline Engine Tests
 
-## Phase 2 — Workload Form
+## Run commands
 
-### Automated schema tests
-- [ ] Valid workload accepted.
-- [ ] Multiple workloads accepted.
-- [ ] Empty workload array rejected.
-- [ ] Negative monthly requests rejected.
-- [ ] Negative input tokens rejected.
-- [ ] Percentages above 100 rejected.
-- [ ] Percentages below 0 rejected.
-- [ ] Incorrect provider/model combination rejected.
-- [ ] NaN and Infinity rejected.
+Run all tests:
 
-### Manual browser tests
-- [ ] Add multiple workload lines.
-- [ ] Remove a workload without changing other entries.
-- [ ] Change provider and verify model filtering.
-- [ ] Refresh and verify draft restoration.
-- [ ] Reset draft and verify saved data is cleared.
-- [ ] Invalid fields display validation messages.
-- [ ] Form works without a Gemini API key.
-- [ ] Test at mobile and desktop widths.
+npm test
+
+Run engine tests:
+
+npx vitest run src/lib/pricing/engine
+
+TypeScript validation:
+
+npx tsc --noEmit
+
+## Coverage
+
+| Test file | Coverage |
+|---|---|
+| calculations.test.ts | Token volume, cost, rounding, multiple lines |
+| optimizations.test.ts | Eligibility, downgrade, caching, batch, routing, committed capacity, zero spend, double counting |
+
+## Required scenarios
+
+1. Input and output token calculations.
+2. Baseline pricing.
+3. Quality eligibility.
+4. Frontier-only protection.
+5. Cache read/write pricing.
+6. Batch-eligible request pricing.
+7. Routing split.
+8. Committed capacity discount.
+9. Double-count prevention.
+10. Zero-spend handling.
+11. Multiple workload lines.
+
+## Test pricing
+
+Synthetic pricing fixtures are used for unit tests.
+They must not be interpreted as current provider prices.
