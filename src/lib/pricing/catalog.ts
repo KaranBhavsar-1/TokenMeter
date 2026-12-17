@@ -1,575 +1,589 @@
-
-import type { ModelCatalog } from "./types";
-import { catalogSchema } from "./schema";
+import type {
+  BatchPricing,
+  CachePricing,
+  ModelCatalog,
+  ModelRecord,
+  PriceAvailability,
+} from "./types";
+import { modelCatalogSchema } from "./schema";
 
 const checkedAt = "2026-12-17";
 
+const published = (usdPerMillionTokens: number): PriceAvailability => ({
+  status: "published",
+  usdPerMillionTokens,
+});
+
+const unpublished = (notes: string): PriceAvailability => ({
+  status: "unpublished",
+  notes,
+});
+
+const unsupported = (notes: string): PriceAvailability => ({
+  status: "unsupported",
+  notes,
+});
+
+const batch50 = (input: number, output: number): BatchPricing => ({
+  status: "supported",
+  inputPricePerMillion: input * 0.5,
+  outputPricePerMillion: output * 0.5,
+  discountPercent: 50,
+  notes: "Calculated from the provider's published 50% Batch API discount.",
+});
+
+const noPublishedBatch = (notes: string): BatchPricing => ({
+  status: "unpublished",
+  notes,
+});
+
+function cachePricing(options: {
+  read?: number;
+  write?: PriceAvailability;
+  storage?: PriceAvailability;
+  explicit?: boolean;
+  notes?: string;
+  futureWritePricing?: CachePricing["futureWritePricing"];
+}): CachePricing {
+  return {
+    cachedInputRead:
+      options.read === undefined
+        ? unpublished("A cached-input read price was not found in the checked pricing source.")
+        : published(options.read),
+    cacheWrite:
+      options.write ??
+      unpublished("A single cache-write price is not listed; see the model notes."),
+    storage:
+      options.storage ??
+      unpublished("A separate cache-storage price was not listed in the checked source."),
+    explicitCachingSupported: options.explicit ?? true,
+    ...(options.futureWritePricing
+      ? { futureWritePricing: options.futureWritePricing }
+      : {}),
+    ...(options.notes ? { notes: options.notes } : {}),
+  };
+}
+
+function makeModel(options: {
+  id: string;
+  providerId: string;
+  apiModelId: string;
+  displayName: string;
+  tier: ModelRecord["tier"];
+  status?: ModelRecord["status"];
+  input: number;
+  output: number;
+  cache: CachePricing;
+  batch: BatchPricing;
+  officialPricingUrl: string;
+  notes?: string[];
+  rateBasis?: ModelRecord["pricing"]["rateBasis"];
+  alternateRates?: ModelRecord["pricing"]["alternateRates"];
+}): ModelRecord {
+  return {
+    id: options.id,
+    providerId: options.providerId,
+    apiModelId: options.apiModelId,
+    displayName: options.displayName,
+    tier: options.tier,
+    status: options.status ?? "active",
+    pricing: {
+      currency: "USD",
+      unit: "USD_PER_1M_TOKENS",
+      ...(options.rateBasis ? { rateBasis: options.rateBasis } : {}),
+      inputPricePerMillion: options.input,
+      outputPricePerMillion: options.output,
+      ...(options.alternateRates
+        ? { alternateRates: options.alternateRates }
+        : {}),
+      cache: options.cache,
+      batch: options.batch,
+    },
+    officialPricingUrl: options.officialPricingUrl,
+    dateChecked: checkedAt,
+    notes: options.notes ?? [],
+  };
+}
+
+const openAiPricingUrl =
+  "https://developers.openai.com/api/docs/pricing";
+const anthropicPricingUrl =
+  "https://platform.claude.com/docs/en/about-claude/pricing";
+const googlePricingUrl =
+  "https://ai.google.dev/gemini-api/docs/pricing";
+const mistralPricingUrl =
+  "https://docs.mistral.ai/inference/pricing";
+const deepseekPricingUrl =
+  "https://api-docs.deepseek.com/quick_start/pricing/";
+const togetherPricingUrl = "https://www.together.ai/pricing";
+
 export const catalog: ModelCatalog = {
-  version: 2,
+  version: 3,
   checkedAt,
 
   providers: [
     {
       id: "openai",
       name: "OpenAI",
-      officialDocsUrl: "https://developers.openai.com/api/docs/pricing",
+      officialDocsUrl: openAiPricingUrl,
     },
     {
       id: "anthropic",
       name: "Anthropic",
-      officialDocsUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
+      officialDocsUrl: anthropicPricingUrl,
     },
     {
       id: "google",
       name: "Google Gemini",
-      officialDocsUrl: "https://ai.google.dev/gemini-api/docs/pricing",
+      officialDocsUrl: googlePricingUrl,
     },
     {
       id: "mistral",
       name: "Mistral",
-      officialDocsUrl: "https://docs.mistral.ai/inference/pricing",
+      officialDocsUrl: mistralPricingUrl,
     },
     {
       id: "deepseek",
       name: "DeepSeek",
-      officialDocsUrl: "https://api-docs.deepseek.com/quick_start/pricing/",
+      officialDocsUrl: deepseekPricingUrl,
     },
     {
       id: "together",
       name: "Together AI",
-      officialDocsUrl: "https://www.together.ai/pricing",
+      officialDocsUrl: togetherPricingUrl,
     },
   ],
 
   models: [
     // OPENAI
-    {
+    makeModel({
       id: "openai-gpt-6-3-astra",
       providerId: "openai",
       apiModelId: "gpt-6.3-astra",
       displayName: "GPT-6.3 Astra",
       tier: "flagship",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 8,
-        outputPricePerMillion: 40,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.4,
-          cacheWritePricePerMillion: 10,
-          notes: "30-minute cache write. 12-hour cache writes cost $20 per million tokens.",
-        },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 4,
-          outputPricePerMillion: 20,
-          discountPercent: 50,
-          notes: "Batch API rates.",
-        },
-      },
-      officialPricingUrl: "https://developers.openai.com/api/docs/pricing",
-      dateChecked: checkedAt,
-      notes: ["Standard API rates.", "Long-context pricing may differ for requests above 272,000 input tokens."],
-    },
-    {
-      id: "openai-gpt-6-1-terra",
+      input: 8,
+      output: 40,
+      cache: cachePricing({
+        read: 0.4,
+        write: published(10),
+        notes:
+          "The published 30-minute cache-write rate is $10/MTok. The 12-hour rate is $20/MTok.",
+      }),
+      batch: batch50(8, 40),
+      officialPricingUrl: openAiPricingUrl,
+      notes: [
+        "Standard API rates.",
+        "Long-context pricing differs for requests above 272,000 input tokens.",
+      ],
+    }),
+    makeModel({
+      id: "openai-gpt-6-2-sol",
       providerId: "openai",
-      apiModelId: "gpt-6.1-terra",
-      displayName: "GPT-6.1 Terra",
+      apiModelId: "gpt-6.2-sol",
+      displayName: "GPT-6.2 Sol",
       tier: "mid",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 1,
-        outputPricePerMillion: 5,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.05,
-          cacheWritePricePerMillion: 1.25,
-          notes: "30-minute cache write. 12-hour cache writes cost $2.50 per million tokens.",
-        },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 0.5,
-          outputPricePerMillion: 2.5,
-          discountPercent: 50,
-          notes: "Batch API rates.",
-        },
-      },
-      officialPricingUrl: "https://developers.openai.com/api/docs/pricing",
-      dateChecked: checkedAt,
+      input: 2,
+      output: 10,
+      cache: cachePricing({
+        read: 0.1,
+        write: published(2.5),
+        notes:
+          "The published 30-minute cache-write rate is $2.50/MTok. The 12-hour rate is $5/MTok.",
+      }),
+      batch: batch50(2, 10),
+      officialPricingUrl: openAiPricingUrl,
       notes: ["Standard API rates."],
-    },
-    {
+    }),
+    makeModel({
       id: "openai-gpt-6-luna",
       providerId: "openai",
       apiModelId: "gpt-6-luna",
       displayName: "GPT-6 Luna",
       tier: "small",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.1,
-        outputPricePerMillion: 0.5,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.01,
-          cacheWritePricePerMillion: 0.125,
-          notes: "30-minute cache write. 12-hour cache writes cost $0.25 per million tokens.",
-        },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 0.05,
-          outputPricePerMillion: 0.25,
-          discountPercent: 50,
-          notes: "Batch API rates.",
-        },
-      },
-      officialPricingUrl: "https://developers.openai.com/api/docs/pricing",
-      dateChecked: checkedAt,
+      input: 0.1,
+      output: 0.5,
+      cache: cachePricing({
+        read: 0.01,
+        write: published(0.125),
+        notes:
+          "The published 30-minute cache-write rate is $0.125/MTok. The 12-hour rate is $0.25/MTok.",
+      }),
+      batch: batch50(0.1, 0.5),
+      officialPricingUrl: openAiPricingUrl,
       notes: ["Standard API rates."],
-    },
+    }),
 
     // ANTHROPIC
-    {
-      id: "anthropic-claude-fable-5-2",
-      providerId: "anthropic",
-      apiModelId: "claude-fable-5-2",
-      displayName: "Claude Fable 5.2",
-      tier: "flagship",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 8,
-        outputPricePerMillion: 40,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.2,
-          cacheWritePricePerMillion: 10,
-          notes: "5-minute cache write. 1-hour cache writes cost $16 per million tokens.",
-        },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 4,
-          outputPricePerMillion: 20,
-          discountPercent: 50,
-          notes: "Batch API discount.",
-        },
-      },
-      officialPricingUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
-      dateChecked: checkedAt,
-      notes: ["Standard Claude API rates."],
-    },
-    {
+    makeModel({
       id: "anthropic-claude-opus-5-5",
       providerId: "anthropic",
       apiModelId: "claude-opus-5-5",
       displayName: "Claude Opus 5.5",
-      tier: "mid",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 4,
-        outputPricePerMillion: 20,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.2,
-          cacheWritePricePerMillion: 5,
-          notes: "5-minute cache write. 1-hour cache writes cost $8 per million tokens.",
-        },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 2,
-          outputPricePerMillion: 10,
-          discountPercent: 50,
-          notes: "Batch API discount.",
-        },
-      },
-      officialPricingUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
-      dateChecked: checkedAt,
+      tier: "flagship",
+      input: 4,
+      output: 20,
+      cache: cachePricing({
+        read: 0.2,
+        write: unpublished(
+          "Two write durations are published: $5/MTok for 5-minute writes and $8/MTok for 1-hour writes.",
+        ),
+        notes:
+          "Cache reads cost $0.20/MTok. The two write durations are intentionally not collapsed into one rate.",
+      }),
+      batch: batch50(4, 20),
+      officialPricingUrl: anthropicPricingUrl,
       notes: ["Standard Claude API rates."],
-    },
-    {
+    }),
+    makeModel({
+      id: "anthropic-claude-sonnet-5-5",
+      providerId: "anthropic",
+      apiModelId: "claude-sonnet-5-5",
+      displayName: "Claude Sonnet 5.5",
+      tier: "mid",
+      input: 2,
+      output: 10,
+      cache: cachePricing({
+        read: 0.1,
+        write: unpublished(
+          "Two write durations are published: $2.50/MTok for 5-minute writes and $4/MTok for 1-hour writes.",
+        ),
+        notes:
+          "Cache reads cost $0.10/MTok. The two write durations are intentionally not collapsed into one rate.",
+      }),
+      batch: batch50(2, 10),
+      officialPricingUrl: anthropicPricingUrl,
+      notes: ["Standard Claude API rates."],
+    }),
+    makeModel({
       id: "anthropic-claude-haiku-5-5",
       providerId: "anthropic",
       apiModelId: "claude-haiku-5-5",
       displayName: "Claude Haiku 5.5",
       tier: "small",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.1,
-        outputPricePerMillion: 0.5,
-        alternateRates: [
-          {
-            id: "long-context",
-            label: "Long context",
-            description: "Applies when the prompt exceeds 100,000 input tokens.",
-            inputPricePerMillion: 0.5,
-            outputPricePerMillion: 2.5,
-            cachedInputReadPricePerMillion: 0.05,
-          },
-        ],
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.01,
-          cacheWritePricePerMillion: 0.125,
-          notes: "5-minute cache write. 1-hour cache writes cost $0.20 per million tokens for prompts up to 100,000 tokens.",
+      input: 0.1,
+      output: 0.5,
+      alternateRates: [
+        {
+          id: "long-context",
+          label: "Long context",
+          description:
+            "Applies when the prompt exceeds 100,000 input tokens.",
+          inputPricePerMillion: 0.5,
+          outputPricePerMillion: 2.5,
+          cachedInputReadPricePerMillion: 0.05,
         },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 0.05,
-          outputPricePerMillion: 0.25,
-          discountPercent: 50,
-          notes: "50% Batch API discount. Long-context rates also have separate pricing.",
-        },
-      },
-      officialPricingUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
-      dateChecked: checkedAt,
-      notes: ["Baseline rates apply to prompts up to 100,000 tokens.", "Prompts over 100,000 tokens use higher rates."],
-    },
+      ],
+      cache: cachePricing({
+        read: 0.01,
+        write: unpublished(
+          "The 5-minute write rate is $0.125/MTok. The 1-hour write rate is $0.20/MTok for prompts up to 100,000 tokens.",
+        ),
+        notes:
+          "Baseline cache read rate is $0.01/MTok. Long-context pricing has separate rates.",
+      }),
+      batch: batch50(0.1, 0.5),
+      officialPricingUrl: anthropicPricingUrl,
+      notes: [
+        "Baseline rates apply to prompts up to 100,000 tokens.",
+        "Prompts over 100,000 tokens use higher rates; batch rates are also separately published.",
+      ],
+    }),
 
     // GOOGLE GEMINI
-    {
-      id: "google-gemini-3-1-pro-preview",
+    makeModel({
+      id: "google-gemini-4-carbon",
       providerId: "google",
-      apiModelId: "gemini-3.1-pro-preview",
-      displayName: "Gemini 3.1 Pro Preview",
+      apiModelId: "gemini-4-carbon",
+      displayName: "Gemini 4 Carbon",
       tier: "flagship",
-      status: "preview",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 2,
-        outputPricePerMillion: 12,
-        alternateRates: [
-          {
-            id: "long-context",
-            label: "Long context",
-            description: "Applies when the prompt exceeds 200,000 input tokens.",
-            inputPricePerMillion: 4,
-            outputPricePerMillion: 18,
-          },
-        ],
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.2,
-          cacheStoragePricePerMillionTokenHour: 4.5,
-          notes: "Context caching. Cached input rate is for prompts up to 200,000 tokens; storage is charged separately.",
+      input: 4,
+      output: 20,
+      cache: cachePricing({
+        read: 0.2,
+        write: unpublished(
+          "Gemini 4 cache writes are scheduled to be priced from January 12, 2027.",
+        ),
+        explicit: false,
+        futureWritePricing: {
+          effectiveFrom: "2027-01-12",
+          multiplierOfInputPrice: 1.25,
+          minimumTtlSeconds: 300,
+          notes:
+            "Future cache-write rate is 1.25x the base input rate. Gemini 4 uses implicit caching; explicit caching is not supported. The published cached-input rate reflects a 95% read discount.",
         },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 1,
-          outputPricePerMillion: 6,
-          discountPercent: 50,
-          notes: "Batch rates are 50% of standard rates. Long-context prompts have separate rates.",
-        },
-      },
-      officialPricingUrl: "https://ai.google.dev/gemini-api/docs/pricing",
-      dateChecked: checkedAt,
-      notes: ["Baseline is for prompts up to 200,000 tokens.", "Long-context pricing applies above 200,000 tokens."],
-    },
-    {
-      id: "google-gemini-3-flash-preview",
+        notes:
+          "Implicit caching only. Explicit context caching is not supported.",
+      }),
+      batch: batch50(4, 20),
+      officialPricingUrl: googlePricingUrl,
+      notes: [
+        "Paid-tier text token rates.",
+        "Most capable Gemini 4 reasoning model.",
+        "No free tier for this model.",
+      ],
+    }),
+    makeModel({
+      id: "google-gemini-4-neon",
       providerId: "google",
-      apiModelId: "gemini-3-flash-preview",
-      displayName: "Gemini 3 Flash Preview",
+      apiModelId: "gemini-4-neon",
+      displayName: "Gemini 4 Neon",
       tier: "mid",
-      status: "preview",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.5,
-        outputPricePerMillion: 3,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.05,
-          cacheStoragePricePerMillionTokenHour: 1,
-          notes: "Context caching. Storage is charged separately.",
+      input: 3,
+      output: 15,
+      cache: cachePricing({
+        read: 0.15,
+        write: unpublished(
+          "Gemini 4 cache writes are scheduled to be priced from January 12, 2027.",
+        ),
+        explicit: false,
+        futureWritePricing: {
+          effectiveFrom: "2027-01-12",
+          multiplierOfInputPrice: 1.25,
+          minimumTtlSeconds: 300,
+          notes:
+            "Future cache-write rate is 1.25x the base input rate. Gemini 4 uses implicit caching; explicit caching is not supported. The published cached-input rate reflects a 95% read discount.",
         },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 0.25,
-          outputPricePerMillion: 1.5,
-          discountPercent: 50,
-          notes: "Batch API rates.",
-        },
-      },
-      officialPricingUrl: "https://ai.google.dev/gemini-api/docs/pricing",
-      dateChecked: checkedAt,
-      notes: ["Google describes this as its legacy Flash model."],
-    },
-    {
-      id: "google-gemini-3-1-flash-lite",
+        notes:
+          "Implicit caching only. Explicit context caching is not supported.",
+      }),
+      batch: batch50(3, 15),
+      officialPricingUrl: googlePricingUrl,
+      notes: ["Paid-tier text token rates.", "No free tier for this model."],
+    }),
+    makeModel({
+      id: "google-gemini-4-hydrogen",
       providerId: "google",
-      apiModelId: "gemini-3.1-flash-lite",
-      displayName: "Gemini 3.1 Flash-Lite",
+      apiModelId: "gemini-4-hydrogen",
+      displayName: "Gemini 4 Hydrogen",
       tier: "small",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.25,
-        outputPricePerMillion: 1.5,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.025,
-          cacheStoragePricePerMillionTokenHour: 1,
-          notes: "Context caching. Storage is charged separately.",
+      input: 1.5,
+      output: 7.5,
+      cache: cachePricing({
+        read: 0.075,
+        write: unpublished(
+          "Gemini 4 cache writes are scheduled to be priced from January 12, 2027.",
+        ),
+        explicit: false,
+        futureWritePricing: {
+          effectiveFrom: "2027-01-12",
+          multiplierOfInputPrice: 1.25,
+          minimumTtlSeconds: 300,
+          notes:
+            "Future cache-write rate is 1.25x the base input rate. Gemini 4 uses implicit caching; explicit caching is not supported. The published cached-input rate reflects a 95% read discount.",
         },
-        batch: {
-          supported: true,
-          inputPricePerMillion: 0.125,
-          outputPricePerMillion: 0.75,
-          discountPercent: 50,
-          notes: "Batch API rates.",
-        },
-      },
-      officialPricingUrl: "https://ai.google.dev/gemini-api/docs/pricing",
-      dateChecked: checkedAt,
-      notes: ["Text input/output baseline. Audio input has a different rate."],
-    },
+        notes:
+          "Implicit caching only. Explicit context caching is not supported.",
+      }),
+      batch: batch50(1.5, 7.5),
+      officialPricingUrl: googlePricingUrl,
+      notes: [
+        "Paid-tier text token rates are used for cost comparisons.",
+        "A free tier is also available.",
+      ],
+    }),
 
     // MISTRAL
-    {
+    makeModel({
       id: "mistral-large-4",
       providerId: "mistral",
       apiModelId: "mistral-large",
       displayName: "Mistral Large 4",
       tier: "flagship",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.7,
-        outputPricePerMillion: 2.1,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.07,
-          notes: "Published cached-input price.",
-        },
-        batch: {
-          supported: false,
-          notes: "No separate batch token rate included in this catalog.",
-        },
-      },
-      officialPricingUrl: "https://docs.mistral.ai/inference/pricing",
-      dateChecked: checkedAt,
+      input: 0.7,
+      output: 2.1,
+      cache: cachePricing({
+        read: 0.07,
+        write: unpublished(
+          "A separate cache-write price was not identified in the pricing table.",
+        ),
+      }),
+      batch: noPublishedBatch(
+        "No separate batch token price is included in this catalog.",
+      ),
+      officialPricingUrl: mistralPricingUrl,
       notes: ["Global standard API rates."],
-    },
-    {
+    }),
+    makeModel({
       id: "mistral-small-4",
       providerId: "mistral",
       apiModelId: "mistral-small-latest",
       displayName: "Mistral Small 4",
       tier: "mid",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.15,
-        outputPricePerMillion: 0.6,
-        cache: {
-          supported: false,
-          notes: "No cached-input price is published for this model in the pricing table.",
-        },
-        batch: {
-          supported: false,
-          notes: "No separate batch token rate included in this catalog.",
-        },
-      },
-      officialPricingUrl: "https://docs.mistral.ai/inference/pricing",
-      dateChecked: checkedAt,
+      input: 0.15,
+      output: 0.6,
+      cache: cachePricing({
+        read: 0.015,
+        write: unpublished(
+          "A separate cache-write price was not identified in the pricing table.",
+        ),
+      }),
+      batch: noPublishedBatch(
+        "No separate batch token price is included in this catalog.",
+      ),
+      officialPricingUrl: mistralPricingUrl,
       notes: ["Global standard API rates."],
-    },
-    {
+    }),
+    makeModel({
       id: "mistral-ministral-3-3b",
       providerId: "mistral",
       apiModelId: "ministral-3b-latest",
       displayName: "Ministral 3 (3B)",
       tier: "small",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.1,
-        outputPricePerMillion: 0.1,
-        cache: {
-          supported: false,
-          notes: "No cached-input price is published for this model in the pricing table.",
-        },
-        batch: {
-          supported: false,
-          notes: "No separate batch token rate included in this catalog.",
-        },
-      },
-      officialPricingUrl: "https://docs.mistral.ai/inference/pricing",
-      dateChecked: checkedAt,
-      notes: ["Global standard API rates."],
-    },
+      input: 0.1,
+      output: 0.1,
+      cache: cachePricing({
+        read: 0.01,
+        write: unpublished(
+          "A separate cache-write price was not identified in the pricing table.",
+        ),
+      }),
+      batch: noPublishedBatch(
+        "No separate batch token price is included in this catalog.",
+      ),
+      officialPricingUrl: mistralPricingUrl,
+      notes: [
+        "Global standard API rates.",
+        "Verify the API model identifier against the current Mistral model list before live API integration.",
+      ],
+    }),
 
     // DEEPSEEK
-    {
+    makeModel({
       id: "deepseek-v4-pro",
       providerId: "deepseek",
       apiModelId: "deepseek-v4-pro",
       displayName: "DeepSeek V4 Pro",
       tier: "flagship",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        rateBasis: "off_peak",
-        inputPricePerMillion: 0.66,
-        outputPricePerMillion: 1.98,
-        alternateRates: [
-          {
-            id: "peak",
-            label: "Peak hours",
-            description: "Weekdays 01:00–04:00 and 06:00–10:00 UTC, excluding Chinese public holidays.",
-            inputPricePerMillion: 1.32,
-            outputPricePerMillion: 3.96,
-            cachedInputReadPricePerMillion: 0.044,
-          },
-        ],
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.022,
-          notes: "Automatic prefix caching. Off-peak cache-hit rate.",
+      rateBasis: "off_peak",
+      input: 0.66,
+      output: 1.98,
+      alternateRates: [
+        {
+          id: "peak",
+          label: "Peak hours",
+          description:
+            "Weekdays 01:00–04:00 and 06:00–10:00 UTC, excluding Chinese public holidays.",
+          inputPricePerMillion: 1.32,
+          outputPricePerMillion: 3.96,
+          cachedInputReadPricePerMillion: 0.044,
         },
-        batch: {
-          supported: false,
-          notes: "No Batch API token discount published on the pricing page.",
-        },
-      },
-      officialPricingUrl: "https://api-docs.deepseek.com/quick_start/pricing/",
-      dateChecked: checkedAt,
-      notes: ["Baseline uses off-peak pricing.", "Peak rates are double the off-peak rates."],
-    },
-    {
-      id: "deepseek-v4-1-flash",
+      ],
+      cache: cachePricing({
+        read: 0.022,
+        write: unpublished(
+          "Automatic prefix caching is documented; a separate cache-write rate is not listed.",
+        ),
+        notes: "Cached-input rate shown is for off-peak cache hits.",
+      }),
+      batch: noPublishedBatch(
+        "No Batch API token discount was identified in the pricing source.",
+      ),
+      officialPricingUrl: deepseekPricingUrl,
+      notes: [
+        "Baseline uses off-peak pricing.",
+        "Peak rates are double the off-peak rates.",
+      ],
+    }),
+    makeModel({
+      id: "deepseek-v4-flash",
       providerId: "deepseek",
       apiModelId: "deepseek-flash",
-      displayName: "DeepSeek V4.1 Flash",
+      displayName: "DeepSeek V4 Flash",
       tier: "small",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        rateBasis: "off_peak",
-        inputPricePerMillion: 0.15,
-        outputPricePerMillion: 0.6,
-        alternateRates: [
-          {
-            id: "peak",
-            label: "Peak hours",
-            description: "Weekdays 01:00–04:00 and 06:00–10:00 UTC, excluding Chinese public holidays.",
-            inputPricePerMillion: 0.3,
-            outputPricePerMillion: 1.2,
-            cachedInputReadPricePerMillion: 0.006,
-          },
-        ],
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.003,
-          notes: "Automatic prefix caching. Off-peak cache-hit rate.",
+      rateBasis: "off_peak",
+      input: 0.15,
+      output: 0.6,
+      alternateRates: [
+        {
+          id: "peak",
+          label: "Peak hours",
+          description:
+            "Weekdays 01:00–04:00 and 06:00–10:00 UTC, excluding Chinese public holidays.",
+          inputPricePerMillion: 0.3,
+          outputPricePerMillion: 1.2,
+          cachedInputReadPricePerMillion: 0.006,
         },
-        batch: {
-          supported: false,
-          notes: "No Batch API token discount published on the pricing page.",
-        },
-      },
-      officialPricingUrl: "https://api-docs.deepseek.com/quick_start/pricing/",
-      dateChecked: checkedAt,
-      notes: ["Baseline uses off-peak pricing.", "Peak rates are double the off-peak rates."],
-    },
+      ],
+      cache: cachePricing({
+        read: 0.003,
+        write: unpublished(
+          "Automatic prefix caching is documented; a separate cache-write rate is not listed.",
+        ),
+        notes: "Cached-input rate shown is for off-peak cache hits.",
+      }),
+      batch: noPublishedBatch(
+        "No Batch API token discount was identified in the pricing source.",
+      ),
+      officialPricingUrl: deepseekPricingUrl,
+      notes: [
+        "Baseline uses off-peak pricing.",
+        "Peak rates are double the off-peak rates.",
+        "DeepSeek's currently selected catalog has no separate mid-tier model.",
+      ],
+    }),
 
     // TOGETHER AI
-    {
+    makeModel({
       id: "together-glm-5-3",
       providerId: "together",
       apiModelId: "zai-org/GLM-5.3",
       displayName: "GLM-5.3 (Together AI)",
       tier: "flagship",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 1.26,
-        outputPricePerMillion: 3.96,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.234,
-          notes: "Cached-input price published by Together AI.",
-        },
-        batch: {
-          supported: false,
-          notes: "No separate batch token rate included in this catalog.",
-        },
-      },
-      officialPricingUrl: "https://www.together.ai/pricing",
-      dateChecked: checkedAt,
+      input: 1.26,
+      output: 3.96,
+      cache: cachePricing({
+        read: 0.234,
+        write: unpublished(
+          "A separate cache-write price was not listed for this model.",
+        ),
+      }),
+      batch: noPublishedBatch(
+        "A separate batch token price was not identified for this model.",
+      ),
+      officialPricingUrl: togetherPricingUrl,
       notes: ["Together AI serverless inference rates."],
-    },
-    {
+    }),
+    makeModel({
       id: "together-inkling-2-small",
       providerId: "together",
       apiModelId: "thinkingmachines/Inkling-2-Small",
       displayName: "Inkling 2 Small (Together AI)",
       tier: "mid",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.3,
-        outputPricePerMillion: 1,
-        cache: {
-          supported: true,
-          cachedInputReadPricePerMillion: 0.03,
-          notes: "Cached-input price published by Together AI.",
-        },
-        batch: {
-          supported: false,
-          notes: "No separate batch token rate included in this catalog.",
-        },
-      },
-      officialPricingUrl: "https://www.together.ai/pricing",
-      dateChecked: checkedAt,
+      input: 0.3,
+      output: 1,
+      cache: cachePricing({
+        read: 0.03,
+        write: unpublished(
+          "A separate cache-write price was not listed for this model.",
+        ),
+      }),
+      batch: noPublishedBatch(
+        "A separate batch token price was not identified for this model.",
+      ),
+      officialPricingUrl: togetherPricingUrl,
       notes: ["Together AI serverless inference rates."],
-    },
-    {
+    }),
+    makeModel({
       id: "together-qwen-3-8-flash",
       providerId: "together",
       apiModelId: "Qwen/Qwen3.8-Flash",
       displayName: "Qwen3.8 Flash (Together AI)",
       tier: "small",
-      status: "active",
-      pricing: {
-        currency: "USD",
-        unit: "USD_PER_1M_TOKENS",
-        inputPricePerMillion: 0.15,
-        outputPricePerMillion: 0.47,
-        cache: {
-          supported: false,
-          notes: "No cached-input price is shown for this model in Together AI's pricing table.",
-        },
-        batch: {
-          supported: false,
-          notes: "No separate batch token rate included in this catalog.",
-        },
-      },
-      officialPricingUrl: "https://www.together.ai/pricing",
-      dateChecked: checkedAt,
+      input: 0.15,
+      output: 0.47,
+      cache: cachePricing({
+        write: unpublished(
+          "A cached-input read price and cache-write price were not listed for this model.",
+        ),
+      }),
+      batch: noPublishedBatch(
+        "A separate batch token price was not identified for this model.",
+      ),
+      officialPricingUrl: togetherPricingUrl,
       notes: ["Together AI serverless inference rates."],
-    },
+    }),
   ],
 };
 
-export const validatedCatalog = catalogSchema.parse(catalog);
+export const validatedCatalog = modelCatalogSchema.parse(catalog);

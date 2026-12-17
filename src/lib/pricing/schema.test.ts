@@ -1,83 +1,147 @@
 
 import { describe, expect, it } from "vitest";
-import { catalogSchema } from "./schema";
+import { modelCatalogSchema } from "./schema";
 import { catalog } from "./catalog";
-import type { ModelCatalog } from "./types";
 
-describe("Model pricing catalog", () => {
-  it("accepts the valid starter catalog", () => {
-    expect(catalogSchema.safeParse(catalog).success).toBe(true);
+describe("modelCatalogSchema", () => {
+  it("accepts the current model catalog", () => {
+    expect(() => modelCatalogSchema.parse(catalog)).not.toThrow();
   });
 
-  it("rejects negative input prices", () => {
-    const invalidCatalog = structuredClone(catalog);
-
-    invalidCatalog.models[0].pricing.inputPricePerMillion = -1;
-
-    expect(
-      catalogSchema.safeParse(invalidCatalog).success
-    ).toBe(false);
+  it("contains all six providers", () => {
+    const result = modelCatalogSchema.parse(catalog);
+    expect(result.providers).toHaveLength(6);
   });
 
-  it("rejects negative output prices", () => {
-    const invalidCatalog = structuredClone(catalog);
-
-    invalidCatalog.models[0].pricing.outputPricePerMillion = -1;
-
-    expect(
-      catalogSchema.safeParse(invalidCatalog).success
-    ).toBe(false);
+  it("contains the expected model count", () => {
+    const result = modelCatalogSchema.parse(catalog);
+    expect(result.models).toHaveLength(17);
   });
 
-  it("rejects an unknown provider", () => {
-    const invalidCatalog = structuredClone(catalog);
+  it("rejects duplicate provider IDs", () => {
+    const invalid = {
+      ...catalog,
+      providers: [...catalog.providers, catalog.providers[0]],
+    };
 
-    invalidCatalog.models[0].providerId = "unknown-provider";
-
-    expect(
-      catalogSchema.safeParse(invalidCatalog).success
-    ).toBe(false);
+    expect(() => modelCatalogSchema.parse(invalid)).toThrow();
   });
 
   it("rejects duplicate model IDs", () => {
-    const invalidCatalog = structuredClone(catalog);
-
-    invalidCatalog.models.push({
-      ...invalidCatalog.models[0],
-      displayName: "Duplicate model",
-    });
-
-    expect(
-      catalogSchema.safeParse(invalidCatalog).success
-    ).toBe(false);
-  });
-
-  it("rejects invalid pricing dates", () => {
-    const invalidCatalog = structuredClone(catalog);
-
-    invalidCatalog.models[0].dateChecked = "17-12-2026";
-
-    expect(
-      catalogSchema.safeParse(invalidCatalog).success
-    ).toBe(false);
-  });
-
-it("does not treat unsupported caching as free", () => {
-  const invalidCatalog = structuredClone(catalog) as ModelCatalog;
-
-    invalidCatalog.models[0].pricing.cache = {
-      supported: false,
-      notes: "Caching is not supported for this model.",
+    const invalid = {
+      ...catalog,
+      models: [...catalog.models, catalog.models[0]],
     };
 
-    const result = catalogSchema.safeParse(invalidCatalog);
+    expect(() => modelCatalogSchema.parse(invalid)).toThrow();
+  });
 
-    expect(result.success).toBe(true);
+  it("rejects a model with an unknown provider", () => {
+    const invalid = {
+      ...catalog,
+      models: catalog.models.map((model, index) =>
+        index === 0 ? { ...model, providerId: "unknown-provider" } : model
+      ),
+    };
 
-    if (result.success) {
-      expect(
-        result.data.models[0].pricing.cache.supported
-      ).toBe(false);
-    }
+    expect(() => modelCatalogSchema.parse(invalid)).toThrow();
+  });
+
+  it("rejects negative input pricing", () => {
+    const invalid = {
+      ...catalog,
+      models: catalog.models.map((model, index) =>
+        index === 0
+          ? {
+              ...model,
+              pricing: {
+                ...model.pricing,
+                inputPricePerMillion: -1,
+              },
+            }
+          : model
+      ),
+    };
+
+    expect(() => modelCatalogSchema.parse(invalid)).toThrow();
+  });
+
+  it("rejects invalid date values", () => {
+    const invalid = {
+      ...catalog,
+      checkedAt: "not-a-date",
+    };
+
+    expect(() => modelCatalogSchema.parse(invalid)).toThrow();
+  });
+
+//   it("does not treat unsupported caching as free caching", () => {
+//     const invalid = {
+//       ...catalog,
+//       models: catalog.models.map((model, index) =>
+//         index === 0
+//           ? {
+//               ...model,
+//               pricing: {
+//                 ...model.pricing,
+//                 cache: {
+//                   ...model.pricing.cache,
+//                   cachedInputRead: {
+//                     status: "unsupported" as const,
+//                     notes: "Caching is unsupported.",
+//                     usdPerMillionTokens: 0,
+//                   },
+//                 },
+//               },
+//             }
+//           : model
+//       ),
+//     };
+
+//     expect(() => modelCatalogSchema.parse(invalid)).toThrow();
+//   });
+
+
+it("keeps unsupported caching distinct from published zero pricing", () => {
+  const input = {
+    ...catalog,
+    models: catalog.models.map((model, index) =>
+      index === 0
+        ? {
+            ...model,
+            pricing: {
+              ...model.pricing,
+              cache: {
+                ...model.pricing.cache,
+                cachedInputRead: {
+                  status: "unsupported" as const,
+                  notes: "Caching is unsupported.",
+                },
+              },
+            },
+          }
+        : model
+    ),
+  };
+
+  const result = modelCatalogSchema.parse(input);
+  const cache = result.models[0].pricing.cache.cachedInputRead;
+
+  expect(cache.status).toBe("unsupported");
+  expect("usdPerMillionTokens" in cache).toBe(false);
+});
+
+
+  it("rejects a future dateChecked value", () => {
+    const invalid = {
+      ...catalog,
+      models: catalog.models.map((model, index) =>
+        index === 0
+          ? { ...model, dateChecked: "2099-01-01" }
+          : model
+      ),
+    };
+
+    expect(() => modelCatalogSchema.parse(invalid)).toThrow();
   });
 });

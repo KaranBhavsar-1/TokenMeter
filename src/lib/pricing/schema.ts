@@ -3,54 +3,79 @@ import { z } from "zod";
 
 const nonNegativePrice = z.number().finite().nonnegative();
 
-const urlSchema = z.string().url();
+const validDate = z.string().refine((value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
 
-const dateSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD format")
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return (
-      !Number.isNaN(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
-    );
-  }, "Date must be a valid calendar date");
+  const date = new Date(`${value}T00:00:00.000Z`);
 
-const providerSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  officialDocsUrl: urlSchema,
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}, "Invalid calendar date");
+
+const priceAvailabilitySchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("published"),
+    usdPerMillionTokens: nonNegativePrice,
+  }),
+  z.object({
+    status: z.literal("unsupported"),
+    notes: z.string().min(1),
+  }),
+  z.object({
+    status: z.literal("unpublished"),
+    notes: z.string().min(1),
+  }),
+]);
+
+const cachePricingSchema = z.object({
+  cachedInputRead: priceAvailabilitySchema,
+  cacheWrite: priceAvailabilitySchema,
+  storage: priceAvailabilitySchema,
+  explicitCachingSupported: z.boolean(),
+  futureWritePricing: z
+    .object({
+      effectiveFrom: validDate,
+      multiplierOfInputPrice: z.number().finite().positive(),
+      minimumTtlSeconds: z.number().int().positive(),
+      notes: z.string().min(1),
+    })
+    .optional(),
+  notes: z.string().optional(),
 });
 
-const cacheSchema = z.discriminatedUnion("supported", [
-  z.object({
-    supported: z.literal(true),
-    cachedInputReadPricePerMillion: nonNegativePrice,
-    cacheWritePricePerMillion: nonNegativePrice.optional(),
-    cacheStoragePricePerMillionTokenHour: nonNegativePrice.optional(),
-    notes: z.string().optional(),
-  }),
-  z.object({
-    supported: z.literal(false),
-    notes: z.string().min(1),
-  }),
-]);
+const batchPricingSchema = z.object({
+  status: z.enum(["supported", "unsupported", "unpublished"]),
+  inputPricePerMillion: nonNegativePrice.optional(),
+  outputPricePerMillion: nonNegativePrice.optional(),
+  discountPercent: z.number().min(0).max(100).optional(),
+  notes: z.string().optional(),
+}).superRefine((batch, ctx) => {
+  if (
+    batch.status === "supported" &&
+    (batch.inputPricePerMillion === undefined ||
+      batch.outputPricePerMillion === undefined)
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Supported batch pricing requires input and output prices",
+    });
+  }
 
-const batchSchema = z.discriminatedUnion("supported", [
-  z.object({
-    supported: z.literal(true),
-    inputPricePerMillion: nonNegativePrice,
-    outputPricePerMillion: nonNegativePrice,
-    discountPercent: z.number().min(0).max(100).optional(),
-    notes: z.string().optional(),
-  }),
-  z.object({
-    supported: z.literal(false),
-    notes: z.string().min(1),
-  }),
-]);
+  if (
+    batch.status !== "supported" &&
+    (batch.inputPricePerMillion !== undefined ||
+      batch.outputPricePerMillion !== undefined)
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Unsupported or unpublished batch pricing must not contain prices",
+    });
+  }
+});
 
-const alternateRateSchema = z.object({
+const pricingRateVariantSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   description: z.string().min(1),
@@ -65,9 +90,9 @@ const modelPricingSchema = z.object({
   rateBasis: z.enum(["standard", "off_peak"]).optional(),
   inputPricePerMillion: nonNegativePrice,
   outputPricePerMillion: nonNegativePrice,
-  alternateRates: z.array(alternateRateSchema).optional(),
-  cache: cacheSchema,
-  batch: batchSchema,
+  alternateRates: z.array(pricingRateVariantSchema).optional(),
+  cache: cachePricingSchema,
+  batch: batchPricingSchema,
 });
 
 const modelSchema = z.object({
@@ -78,68 +103,86 @@ const modelSchema = z.object({
   tier: z.enum(["flagship", "mid", "small"]),
   status: z.enum(["active", "preview", "deprecated"]),
   pricing: modelPricingSchema,
-  officialPricingUrl: urlSchema,
-  dateChecked: dateSchema,
+  officialPricingUrl: z.string().url(),
+  dateChecked: validDate,
   notes: z.array(z.string()),
 });
 
-export const catalogSchema = z
-  .object({
-    version: z.number().int().positive(),
-    checkedAt: dateSchema,
-    providers: z.array(providerSchema).min(1),
-    models: z.array(modelSchema).min(1),
-  })
-  .superRefine((catalog, context) => {
-    const providerIds = new Set<string>();
-    const modelIds = new Set<string>();
+export const modelCatalogSchema = z.object({
+  version: z.number().int().positive(),
+  checkedAt: validDate,
+  providers: z.array(
+    z.object({
+      id: z.string().min(1),
+      name: z.string().min(1),
+      officialDocsUrl: z.string().url(),
+    })
+  ),
+  models: z.array(modelSchema),
+}).superRefine((catalog, ctx) => {
+  const providerIds = new Set<string>();
+  const modelIds = new Set<string>();
 
-    for (const provider of catalog.providers) {
-      if (providerIds.has(provider.id)) {
-        context.addIssue({
-          code: "custom",
-          message: `Duplicate provider ID: ${provider.id}`,
-        });
-      }
-
-      providerIds.add(provider.id);
+  for (const provider of catalog.providers) {
+    if (providerIds.has(provider.id)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Duplicate provider ID: ${provider.id}`,
+      });
     }
 
-    for (const model of catalog.models) {
-      if (modelIds.has(model.id)) {
-        context.addIssue({
-          code: "custom",
-          message: `Duplicate model ID: ${model.id}`,
-        });
-      }
+    providerIds.add(provider.id);
+  }
 
-      modelIds.add(model.id);
-
-      if (!providerIds.has(model.providerId)) {
-        context.addIssue({
-          code: "custom",
-          message: `Unknown provider ID "${model.providerId}" for model "${model.id}"`,
-        });
-      }
-
-      if (model.dateChecked > catalog.checkedAt) {
-        context.addIssue({
-          code: "custom",
-          message: `Model "${model.id}" has a dateChecked later than catalog.checkedAt`,
-        });
-      }
-
-      const alternateRateIds = new Set<string>();
-
-      for (const rate of model.pricing.alternateRates ?? []) {
-        if (alternateRateIds.has(rate.id)) {
-          context.addIssue({
-            code: "custom",
-            message: `Duplicate alternate rate ID "${rate.id}" for model "${model.id}"`,
-          });
-        }
-
-        alternateRateIds.add(rate.id);
-      }
+  for (const model of catalog.models) {
+    if (modelIds.has(model.id)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Duplicate model ID: ${model.id}`,
+      });
     }
-  });
+
+    modelIds.add(model.id);
+
+    if (!providerIds.has(model.providerId)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Unknown provider ID: ${model.providerId}`,
+      });
+    }
+
+    if (model.dateChecked > catalog.checkedAt) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Model ${model.id} has a dateChecked later than checkedAt`,
+      });
+    }
+
+    const alternateRateIds = new Set<string>();
+
+    for (const rate of model.pricing.alternateRates ?? []) {
+      if (alternateRateIds.has(rate.id)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Duplicate alternate rate ID "${rate.id}" in ${model.id}`,
+        });
+      }
+
+      alternateRateIds.add(rate.id);
+    }
+
+    const futurePricing = model.pricing.cache.futureWritePricing;
+
+    if (
+      futurePricing &&
+      futurePricing.effectiveFrom <= catalog.checkedAt
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Future cache pricing for ${model.id} must start after checkedAt`,
+      });
+    }
+  }
+});
+
+export type ValidatedModelCatalog = z.infer<typeof modelCatalogSchema>;

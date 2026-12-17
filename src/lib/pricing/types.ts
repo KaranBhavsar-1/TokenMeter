@@ -11,35 +11,39 @@ export interface ProviderRecord {
   officialDocsUrl: string;
 }
 
-export interface CachePricing {
-  supported: true;
-  cachedInputReadPricePerMillion: number;
-  cacheWritePricePerMillion?: number;
-  cacheStoragePricePerMillionTokenHour?: number;
-  notes?: string;
-}
+export type PriceAvailability =
+  | {
+      status: "published";
+      usdPerMillionTokens: number;
+    }
+  | {
+      status: "unsupported" | "unpublished";
+      notes: string;
+    };
 
-export interface CacheUnsupported {
-  supported: false;
+export interface FutureCacheWritePricing {
+  effectiveFrom: string;
+  multiplierOfInputPrice: number;
+  minimumTtlSeconds: number;
   notes: string;
 }
 
-export type CacheSupport = CachePricing | CacheUnsupported;
+export interface CachePricing {
+  cachedInputRead: PriceAvailability;
+  cacheWrite: PriceAvailability;
+  storage: PriceAvailability;
+  explicitCachingSupported: boolean;
+  futureWritePricing?: FutureCacheWritePricing;
+  notes?: string;
+}
 
 export interface BatchPricing {
-  supported: true;
-  inputPricePerMillion: number;
-  outputPricePerMillion: number;
+  status: "supported" | "unsupported" | "unpublished";
+  inputPricePerMillion?: number;
+  outputPricePerMillion?: number;
   discountPercent?: number;
   notes?: string;
 }
-
-export interface BatchUnsupported {
-  supported: false;
-  notes: string;
-}
-
-export type BatchSupport = BatchPricing | BatchUnsupported;
 
 export interface PricingRateVariant {
   id: string;
@@ -53,18 +57,12 @@ export interface PricingRateVariant {
 export interface ModelPricing {
   currency: "USD";
   unit: "USD_PER_1M_TOKENS";
-
-  // The main rate used for the baseline estimate.
   rateBasis?: PricingRateBasis;
-
   inputPricePerMillion: number;
   outputPricePerMillion: number;
-
-  // Optional alternative rates, e.g. peak-hour pricing.
   alternateRates?: PricingRateVariant[];
-
-  cache: CacheSupport;
-  batch: BatchSupport;
+  cache: CachePricing;
+  batch: BatchPricing;
 }
 
 export interface ModelRecord {
