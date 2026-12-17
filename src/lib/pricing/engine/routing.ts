@@ -51,33 +51,29 @@ export function calculateRoutingScenario(
       optimizedCost: 0,
       savings: 0,
       easyShare: EASY_REQUEST_SHARE,
-      reason: "This task is not enabled for the illustrative routing scenario.",
+      reason:
+        "This task is not enabled for the illustrative routing scenario.",
     };
   }
 
-  const smallModels = getEligibleModels(
-    {
-      ...workload,
-      qualityRequirement: "cheapest_that_works",
-    },
-    catalog
-  ).filter(
-    (m) => m.tier === "small" && m.id !== current.id
-  );
-
-  if (smallModels.length === 0) {
-    return {
-      supported: false,
-      optimizedCost: 0,
-      savings: 0,
-      easyShare: EASY_REQUEST_SHARE,
-      reason: "No eligible small model is available.",
-    };
-  }
+  // IMPORTANT: Preserve the user's original quality requirement.
+  // Never replace it with "cheapest_that_works".
+  const eligibleModels = getEligibleModels(workload, catalog);
 
   const tokens = calculateTokenVolumes(workload);
 
-  const easyModel = smallModels
+  const currentCost = calculateCost(
+    tokens,
+    current.pricing.inputPricePerMillion,
+    current.pricing.outputPricePerMillion
+  ).totalCost;
+
+  const smallModels = eligibleModels
+    .filter(
+      (model) =>
+        model.tier === "small" &&
+        model.id !== current.id
+    )
     .map((model) => ({
       model,
       cost: calculateCost(
@@ -86,41 +82,76 @@ export function calculateRoutingScenario(
         model.pricing.outputPricePerMillion
       ).totalCost,
     }))
-    .sort((a, b) => a.cost - b.cost)[0].model;
+    .filter((option) => option.cost < currentCost)
+    .sort((a, b) => a.cost - b.cost);
 
-  const currentCost = calculateCost(
-    tokens,
-    current.pricing.inputPricePerMillion,
-    current.pricing.outputPricePerMillion
-  ).totalCost;
+  if (smallModels.length === 0) {
+    return {
+      supported: false,
+      optimizedCost: 0,
+      savings: 0,
+      easyShare: EASY_REQUEST_SHARE,
+      reason:
+        "No cheaper small model satisfies this workload's quality requirement.",
+    };
+  }
+
+  const easyModel = smallModels[0].model;
+
+  const easyTokens = {
+    monthlyInputTokens:
+      tokens.monthlyInputTokens * EASY_REQUEST_SHARE,
+    monthlyOutputTokens:
+      tokens.monthlyOutputTokens * EASY_REQUEST_SHARE,
+    monthlyTotalTokens:
+      tokens.monthlyTotalTokens * EASY_REQUEST_SHARE,
+  };
+
+  const hardTokens = {
+    monthlyInputTokens:
+      tokens.monthlyInputTokens * (1 - EASY_REQUEST_SHARE),
+    monthlyOutputTokens:
+      tokens.monthlyOutputTokens * (1 - EASY_REQUEST_SHARE),
+    monthlyTotalTokens:
+      tokens.monthlyTotalTokens * (1 - EASY_REQUEST_SHARE),
+  };
 
   const easyCost = calculateCost(
-    {
-      monthlyInputTokens:
-        tokens.monthlyInputTokens * EASY_REQUEST_SHARE,
-      monthlyOutputTokens:
-        tokens.monthlyOutputTokens * EASY_REQUEST_SHARE,
-      monthlyTotalTokens:
-        tokens.monthlyTotalTokens * EASY_REQUEST_SHARE,
-    },
+    easyTokens,
     easyModel.pricing.inputPricePerMillion,
     easyModel.pricing.outputPricePerMillion
   ).totalCost;
 
-  const hardCost = currentCost * (1 - EASY_REQUEST_SHARE);
+  const hardCost = calculateCost(
+    hardTokens,
+    current.pricing.inputPricePerMillion,
+    current.pricing.outputPricePerMillion
+  ).totalCost;
 
   const optimizedCost = easyCost + hardCost;
+  const savings = currentCost - optimizedCost;
+
+  if (savings <= 0) {
+    return {
+      supported: false,
+      optimizedCost: 0,
+      savings: 0,
+      easyShare: EASY_REQUEST_SHARE,
+      reason: "Routing does not produce positive estimated savings.",
+    };
+  }
 
   return {
     supported: true,
     optimizedCost,
-    savings: Math.max(0, currentCost - optimizedCost),
+    savings,
     easyShare: EASY_REQUEST_SHARE,
     easyModelId: easyModel.id,
     hardShare: 1 - EASY_REQUEST_SHARE,
     assumptions: [
       "30% of requests are assumed to be easy.",
       "70% remain on the current model.",
+      "The original workload quality requirement is respected.",
       "Routing is an alternative to global model downgrade.",
       "Actual routing requires request classification and quality validation.",
     ],

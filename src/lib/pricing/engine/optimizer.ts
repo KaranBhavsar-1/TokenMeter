@@ -2,7 +2,12 @@
 import type { WorkloadLine } from "../../workload-schema";
 import type { ValidatedModelCatalog } from "../schema";
 
-import { calculateBaseline, calculateTokenVolumes, calculateCost } from "./calculations";
+import {
+  calculateBaseline,
+  calculateTokenVolumes,
+  calculateCost,
+} from "./calculations";
+
 import { getTopModelOptions } from "./downgrade";
 import { calculateCachingScenario } from "./caching";
 import { calculateBatchScenario } from "./batch";
@@ -10,7 +15,7 @@ import { calculateRoutingScenario } from "./routing";
 import { calculateCommittedCapacityScenario } from "./committed-capacity";
 
 export interface OptimizerResult {
-    productGuidance: string;
+  productGuidance: string;
   status: "optimized" | "no_bill_to_optimize";
   currency: "USD";
   currentMonthlySpend: number;
@@ -21,6 +26,11 @@ export interface OptimizerResult {
   selectedScenario: string;
   catalogVersion: number;
   pricingCheckedAt: string;
+
+  committedCapacityScenario: ReturnType<
+    typeof calculateCommittedCapacityScenario
+  >;
+
   workloads: Array<{
     workloadId: string;
     currentCost: number;
@@ -29,6 +39,7 @@ export interface OptimizerResult {
     recommendationReason: string;
     topModelOptions: ReturnType<typeof getTopModelOptions>;
   }>;
+
   savingsByLever: {
     modelChange: number;
     caching: number;
@@ -36,6 +47,7 @@ export interface OptimizerResult {
     routing: number;
     committedCapacity: number;
   };
+
   assumptions: string[];
   unsupportedOptimizations: string[];
 }
@@ -59,6 +71,7 @@ export function optimizeWorkloads(
     "The engine performs deterministic calculations and does not call an LLM.",
     "Money is rounded only for display.",
     "Quality eligibility uses catalog tiers, not task-specific benchmark scores.",
+    "Committed capacity is a separate hypothetical scenario and is not automatically applied.",
   ];
 
   const unsupportedOptimizations: string[] = [];
@@ -67,7 +80,18 @@ export function optimizeWorkloads(
 
   let modelScenarioTotal = 0;
   let routingScenarioTotal = 0;
-  let routingAvailable = false;
+
+  let modelChangeSavings = 0;
+  let cachingSavings = 0;
+  let batchSavings = 0;
+
+  const routingResults = new Map<
+    string,
+    ReturnType<typeof calculateRoutingScenario>
+  >();
+
+  const modelScenarioCosts = new Map<string, number>();
+  const routingScenarioCosts = new Map<string, number>();
 
   for (const workload of workloads) {
     const currentModel = catalog.models.find(
@@ -80,9 +104,15 @@ export function optimizeWorkloads(
       throw new Error(`Model not found: ${workload.modelId}`);
     }
 
-    const currentCost = baseline.workloads.find(
+    const baselineWorkload = baseline.workloads.find(
       (w) => w.workloadId === workload.id
-    )!.costs.totalCost;
+    );
+
+    if (!baselineWorkload) {
+      throw new Error(`Baseline not found for workload: ${workload.id}`);
+    }
+
+    const currentCost = baselineWorkload.costs.totalCost;
 
     const options = getTopModelOptions(workload, catalog);
 
@@ -92,11 +122,20 @@ export function optimizeWorkloads(
       );
     }
 
-    const recommended = catalog.models.find(
-      (m) => m.id === options[0].modelId
-    )!;
-
     const tokens = calculateTokenVolumes(workload);
+
+    // Only recommend a model if it is cheaper than the current model.
+    const cheaperOption = options.find(
+      (option) => option.monthlyCost < currentCost
+    );
+
+    const recommended = cheaperOption
+      ? catalog.models.find(
+          (m) =>
+            m.id === cheaperOption.modelId &&
+            m.providerId === cheaperOption.providerId
+        ) ?? currentModel
+      : currentModel;
 
     const recommendedFullCost = calculateCost(
       tokens,
@@ -104,9 +143,12 @@ export function optimizeWorkloads(
       recommended.pricing.outputPricePerMillion
     ).totalCost;
 
-    const modelChangeSavings = currentCost - recommendedFullCost;
+    const modelSavings = Math.max(
+      0,
+      currentCost - recommendedFullCost
+    );
 
-    // Split requests into non-overlapping synchronous and batch segments.
+    // Separate synchronous and batch requests.
     const batchShare = workload.batchEligiblePercent / 100;
     const syncShare = 1 - batchShare;
 
@@ -122,7 +164,7 @@ export function optimizeWorkloads(
       repeatedPrefixPercent: 0,
     };
 
-    // Cache applies only to synchronous requests.
+    // Caching only applies to synchronous requests.
     const cache = calculateCachingScenario(
       syncWorkload,
       recommended
@@ -136,10 +178,10 @@ export function optimizeWorkloads(
       recommended.pricing.outputPricePerMillion
     ).totalCost;
 
-const syncCost =
-  cache.supported && cache.savings > 0
-    ? cache.optimizedCost
-    : normalSyncCost;
+    const syncCost =
+      cache.supported && cache.savings > 0
+        ? cache.optimizedCost
+        : normalSyncCost;
 
     if (!cache.supported && workload.repeatedPrefixPercent > 0) {
       unsupportedOptimizations.push(
@@ -147,7 +189,7 @@ const syncCost =
       );
     }
 
-    // Batch applies only to the separate asynchronous request segment.
+    // Batch applies to a separate asynchronous request segment.
     const batch = calculateBatchScenario(
       batchWorkload,
       recommended
@@ -161,10 +203,10 @@ const syncCost =
       recommended.pricing.outputPricePerMillion
     ).totalCost;
 
-const batchCost =
-  batch.supported && batch.savings > 0
-    ? batch.optimizedCost
-    : normalBatchCost;
+    const batchCost =
+      batch.supported && batch.savings > 0
+        ? batch.optimizedCost
+        : normalBatchCost;
 
     if (!batch.supported && workload.batchEligiblePercent > 0) {
       unsupportedOptimizations.push(
@@ -176,24 +218,37 @@ const batchCost =
 
     modelScenarioTotal += modelOptimizedCost;
 
-    // Record lever savings for this model-based scenario.
-    savingsByLever.modelChange += modelChangeSavings;
-    savingsByLever.caching += cache.supported ? cache.savings : 0;
-    savingsByLever.batch += batch.supported ? batch.savings : 0;
+    modelScenarioCosts.set(workload.id, modelOptimizedCost);
 
-    // Routing is calculated independently from model downgrade,
-    // caching and batch to avoid overlapping savings.
-    const routing = calculateRoutingScenario(workload, catalog);
+    // Accumulate savings for the model-based scenario.
+    modelChangeSavings += modelSavings;
 
-    if (routing.supported) {
-      routingAvailable = true;
-      routingScenarioTotal += routing.optimizedCost;
-    } else {
-      routingScenarioTotal += currentCost;
+    if (cache.supported && cache.savings > 0) {
+      cachingSavings += cache.savings;
     }
 
+    if (batch.supported && batch.savings > 0) {
+      batchSavings += batch.savings;
+    }
+
+    // Routing is evaluated independently.
+    const routing = calculateRoutingScenario(workload, catalog);
+
+    routingResults.set(workload.id, routing);
+
+    const routingCost = routing.supported
+      ? routing.optimizedCost
+      : currentCost;
+
+    routingScenarioCosts.set(workload.id, routingCost);
+    routingScenarioTotal += routingCost;
+
     assumptions.push(
-      `${workload.id}: recommended model ${recommended.id} selected from eligible tiers.`
+      `${workload.id}: ${
+        recommended.id === currentModel.id
+          ? "Current model retained because no cheaper eligible option was found."
+          : `Recommended model ${recommended.id} because it is cheaper and eligible.`
+      }`
     );
 
     if (cache.supported) {
@@ -204,57 +259,108 @@ const batchCost =
       assumptions.push(...batch.assumptions);
     }
 
+    if (routing.supported) {
+      assumptions.push(...routing.assumptions);
+    } else {
+      unsupportedOptimizations.push(
+        `${workload.id}: routing unavailable — ${routing.reason}`
+      );
+    }
+
     workloadResults.push({
       workloadId: workload.id,
       currentCost,
       optimizedCost: modelOptimizedCost,
       recommendedModel: recommended.id,
       recommendationReason:
-        `Cheapest eligible model under the ${workload.qualityRequirement} tier policy.`,
+        recommended.id === currentModel.id
+          ? "Current model retained because no cheaper eligible model was found."
+          : `Cheaper model selected under the ${workload.qualityRequirement} quality policy.`,
       topModelOptions: options,
     });
   }
 
-  // Keep baseline as a valid alternative.
+  // Compare three mutually exclusive portfolio scenarios.
   const routingChosen =
-    routingAvailable && routingScenarioTotal < Math.min(
+    routingScenarioTotal < Math.min(
       baseline.totalMonthlyCost,
       modelScenarioTotal
     );
 
-  const preCapacityCost = Math.min(
-    baseline.totalMonthlyCost,
-    modelScenarioTotal,
-    routingScenarioTotal
-  );
+  const modelChosen =
+    !routingChosen &&
+    modelScenarioTotal < baseline.totalMonthlyCost;
+
+  let optimizedMonthlySpend: number;
+  let selectedScenario: string;
 
   if (routingChosen) {
-    savingsByLever.modelChange = 0;
-    savingsByLever.caching = 0;
-    savingsByLever.batch = 0;
+    optimizedMonthlySpend = routingScenarioTotal;
+    selectedScenario = "routing";
+
     savingsByLever.routing =
       baseline.totalMonthlyCost - routingScenarioTotal;
 
-    assumptions.push(
-      "Routing was selected as an alternative scenario; global downgrade, caching and batch savings were not stacked."
-    );
-  } else if (modelScenarioTotal >= baseline.totalMonthlyCost) {
-    savingsByLever.modelChange = 0;
-    savingsByLever.caching = 0;
-    savingsByLever.batch = 0;
+  } else if (modelChosen) {
+    optimizedMonthlySpend = modelScenarioTotal;
+    selectedScenario = "model-change-caching-batch";
+
+    savingsByLever.modelChange = modelChangeSavings;
+    savingsByLever.caching = cachingSavings;
+    savingsByLever.batch = batchSavings;
+
   } else {
-    savingsByLever.routing = 0;
+    optimizedMonthlySpend = baseline.totalMonthlyCost;
+    selectedScenario = "baseline";
   }
 
-  const committed = calculateCommittedCapacityScenario(
-    preCapacityCost
+  // Update each workload to reflect the scenario actually selected.
+  for (const result of workloadResults) {
+    if (routingChosen) {
+      const routing = routingResults.get(result.workloadId)!;
+
+      result.optimizedCost =
+        routingScenarioCosts.get(result.workloadId)!;
+
+      if (routing.supported) {
+        result.recommendedModel =
+          `${routing.easyModelId} + current model`;
+
+        result.recommendationReason =
+          "Illustrative routing scenario selected.";
+      } else {
+        result.recommendationReason =
+          "Routing unavailable; current model retained.";
+      }
+
+    } else if (modelChosen) {
+      result.optimizedCost =
+        modelScenarioCosts.get(result.workloadId)!;
+
+    } else {
+      result.optimizedCost = result.currentCost;
+
+      result.recommendedModel =
+        catalog.models.find(
+          (m) => m.id === workloads.find(
+            (w) => w.id === result.workloadId
+          )?.modelId
+        )?.id ?? result.recommendedModel;
+
+      result.recommendationReason =
+        "Baseline selected because no alternative produced lower total spend.";
+    }
+  }
+
+  // Calculate committed capacity separately.
+  // It must never silently reduce the primary optimized spend.
+  const committedCapacityScenario =
+    calculateCommittedCapacityScenario(optimizedMonthlySpend);
+
+  assumptions.push(
+    committedCapacityScenario.assumption
   );
 
-  savingsByLever.committedCapacity = committed.savings;
-
-  assumptions.push(committed.assumption);
-
-  const optimizedMonthlySpend = committed.optimizedCost;
   const monthlySavings =
     baseline.totalMonthlyCost - optimizedMonthlySpend;
 
@@ -264,44 +370,51 @@ const batchCost =
       : 0;
 
   if (baseline.totalMonthlyCost === 0) {
-    assumptions.push("No bill to optimize: current monthly spend is zero.");
+    assumptions.push(
+      "No bill to optimize: current monthly spend is zero."
+    );
   }
 
   const operationalSavings =
-  savingsByLever.modelChange +
-  savingsByLever.caching +
-  savingsByLever.batch +
-  savingsByLever.routing;
+    savingsByLever.modelChange +
+    savingsByLever.caching +
+    savingsByLever.batch +
+    savingsByLever.routing;
 
-let productGuidance: string;
+  let productGuidance: string;
 
-if (monthlySavings > 1000) {
-  productGuidance =
-    "Estimated savings exceed $1,000/month. Meterline may help capture additional savings.";
-} else if (operationalSavings < 50) {
-  productGuidance =
-    "Estimated operational savings are below $50/month or the workload is already efficient. Tell me when prices drop for my stack.";
-} else {
-  productGuidance =
-    "Optimization opportunities identified. Validate the estimated savings before implementation.";
-}
+  if (baseline.totalMonthlyCost === 0) {
+    productGuidance =
+      "There is currently no monthly spend to optimize.";
+  } else if (monthlySavings > 1000) {
+    productGuidance =
+      "Estimated savings exceed $1,000/month. Meterline may help capture additional savings.";
+  } else if (operationalSavings < 50) {
+    productGuidance =
+      "Estimated operational savings are below $50/month or the workload is already efficient. Tell me when prices drop for my stack.";
+  } else {
+    productGuidance =
+      "Optimization opportunities identified. Validate the estimated savings before implementation.";
+  }
 
   return {
     status:
       baseline.totalMonthlyCost === 0
         ? "no_bill_to_optimize"
         : "optimized",
+
     currency: "USD",
     currentMonthlySpend: baseline.totalMonthlyCost,
     optimizedMonthlySpend,
     monthlySavings,
     savingsPercentage,
     annualSavings: monthlySavings * 12,
-    selectedScenario: routingChosen
-      ? "routing"
-      : "model-change-caching-batch",
+    selectedScenario,
     catalogVersion: catalog.version,
     pricingCheckedAt: catalog.checkedAt,
+
+    committedCapacityScenario,
+
     workloads: workloadResults,
     savingsByLever,
     assumptions,

@@ -1,450 +1,645 @@
-models.ts:-
+caching.ts:-
 
-export type Provider = {
-  id: string;
-  name: string;
-};
+import type { WorkloadLine } from "../../workload-schema";
+import type { ModelRecord } from "../types";
+import { calculateTokenVolumes } from "./calculations";
 
-export type Model = {
-  id: string;
-  providerId: string;
-  name: string;
-  tier: "flagship" | "mid" | "small";
-};
+const DEFAULT_CACHE_HIT_RATE = 0.80;
 
-export const providers: Provider[] = [
-  { id: "openai", name: "OpenAI" },
-  { id: "anthropic", name: "Anthropic" },
-  { id: "google", name: "Google Gemini" },
-  { id: "mistral", name: "Mistral" },
-  { id: "deepseek", name: "DeepSeek" },
-  { id: "groq", name: "Groq (hosted open-weight)" },
-];
-
-// Starter catalog for the input form.
-// Verify model availability and pricing against official provider pages
-// when building the pricing catalog in the next phase.
-export const models: Model[] = [
-  // OpenAI
-  { id: "gpt-4.1", providerId: "openai", name: "GPT-4.1", tier: "flagship" },
-  { id: "gpt-4.1-mini", providerId: "openai", name: "GPT-4.1 mini", tier: "mid" },
-  { id: "gpt-4.1-nano", providerId: "openai", name: "GPT-4.1 nano", tier: "small" },
-
-  // Anthropic
-  { id: "claude-sonnet-4", providerId: "anthropic", name: "Claude Sonnet 4", tier: "flagship" },
-  { id: "claude-haiku-3-5", providerId: "anthropic", name: "Claude 3.5 Haiku", tier: "small" },
-  { id: "claude-opus-4", providerId: "anthropic", name: "Claude Opus 4", tier: "flagship" },
-
-  // Google Gemini
-  { id: "gemini-2.5-pro", providerId: "google", name: "Gemini 2.5 Pro", tier: "flagship" },
-  { id: "gemini-2.5-flash", providerId: "google", name: "Gemini 2.5 Flash", tier: "mid" },
-  { id: "gemini-2.5-flash-lite", providerId: "google", name: "Gemini 2.5 Flash-Lite", tier: "small" },
-
-  // Mistral
-  { id: "mistral-large", providerId: "mistral", name: "Mistral Large", tier: "flagship" },
-  { id: "mistral-small", providerId: "mistral", name: "Mistral Small", tier: "mid" },
-  { id: "ministral-8b", providerId: "mistral", name: "Ministral 8B", tier: "small" },
-
-  // DeepSeek
-  { id: "deepseek-reasoner", providerId: "deepseek", name: "DeepSeek Reasoner", tier: "flagship" },
-  { id: "deepseek-chat", providerId: "deepseek", name: "DeepSeek Chat", tier: "mid" },
-
-  // Groq-hosted open-weight models
-  { id: "llama-3.3-70b-versatile", providerId: "groq", name: "Llama 3.3 70B", tier: "flagship" },
-  { id: "llama-3.1-8b-instant", providerId: "groq", name: "Llama 3.1 8B", tier: "small" },
-];
-
-export function getModelsForProvider(providerId: string) {
-  return models.filter((model) => model.providerId === providerId);
+export interface CacheResult {
+  supported: boolean;
+  baselineCost: number;
+  optimizedCost: number;
+  savings: number;
+  repeatedTokens: number;
+  cachedReadTokens: number;
+  cacheWriteTokens: number;
+  assumptions: string[];
+  reason?: string;
 }
 
-export function isValidProviderModel(
-  providerId: string,
-  modelId: string
+export function calculateCachingScenario(
+  workload: WorkloadLine,
+  model: ModelRecord
+): CacheResult {
+  const tokens = calculateTokenVolumes(workload);
+  const pricing = model.pricing;
+  const cache = pricing.cache;
+
+  const unsupported = (reason: string): CacheResult => ({
+    supported: false,
+    baselineCost: 0,
+    optimizedCost: 0,
+    savings: 0,
+    repeatedTokens: 0,
+    cachedReadTokens: 0,
+    cacheWriteTokens: 0,
+    assumptions: [],
+    reason,
+  });
+
+  if (!cache.explicitCachingSupported) {
+    return unsupported("Explicit caching is not supported.");
+  }
+
+  if (
+    cache.cachedInputRead.status !== "published" ||
+    cache.cacheWrite.status !== "published"
+  ) {
+    return unsupported("Published cache read/write prices are required.");
+  }
+
+  if (cache.storage.status !== "unsupported") {
+    return unsupported(
+      "Storage pricing cannot safely be calculated from the catalog's available units."
+    );
+  }
+
+  const repeatedTokens =
+    tokens.monthlyInputTokens *
+    (workload.repeatedPrefixPercent / 100);
+
+  if (repeatedTokens <= 0) {
+    return unsupported("No repeated-prefix tokens were declared.");
+  }
+
+  const hitRate = DEFAULT_CACHE_HIT_RATE;
+  const cachedReadTokens = repeatedTokens * hitRate;
+  const cacheWriteTokens = repeatedTokens * (1 - hitRate);
+
+  const normalInputTokens =
+    tokens.monthlyInputTokens - repeatedTokens;
+
+  const baselineInputCost =
+    (tokens.monthlyInputTokens / 1_000_000) *
+    pricing.inputPricePerMillion;
+
+  const optimizedInputCost =
+    (normalInputTokens / 1_000_000) *
+      pricing.inputPricePerMillion +
+    (cachedReadTokens / 1_000_000) *
+      cache.cachedInputRead.usdPerMillionTokens +
+    (cacheWriteTokens / 1_000_000) *
+      cache.cacheWrite.usdPerMillionTokens;
+
+  const outputCost =
+    (tokens.monthlyOutputTokens / 1_000_000) *
+    pricing.outputPricePerMillion;
+
+  const baselineCost =
+    baselineInputCost + outputCost;
+
+  const optimizedCost =
+    optimizedInputCost + outputCost;
+
+  return {
+    supported: true,
+    baselineCost,
+    optimizedCost,
+    savings: Math.max(0, baselineCost - optimizedCost),
+    repeatedTokens,
+    cachedReadTokens,
+    cacheWriteTokens,
+    assumptions: [
+      "80% cache hit rate; this is an estimate, not measured performance.",
+      "Only the declared repeated-prefix percentage is eligible.",
+      "Storage pricing is not separately applied because the catalog does not provide a usable published storage rate.",
+    ],
+  };
+}
+
+------------------------------------------------------------
+committed-capacity.ts:-
+
+export const METERLINE_COMMITTED_DISCOUNT = 0.20;
+
+export function calculateCommittedCapacityScenario(
+  eligibleMonthlySpend: number
 ) {
-  return models.some(
-    (model) =>
-      model.id === modelId && model.providerId === providerId
-  );
+  if (
+    !Number.isFinite(eligibleMonthlySpend) ||
+    eligibleMonthlySpend < 0
+  ) {
+    throw new Error("Invalid eligible monthly spend");
+  }
+
+  const savings =
+    eligibleMonthlySpend * METERLINE_COMMITTED_DISCOUNT;
+
+  return {
+    discountPercent: 20,
+    baselineCost: eligibleMonthlySpend,
+    optimizedCost: eligibleMonthlySpend - savings,
+    savings,
+    assumption:
+      "Assignment assumption: Meterline committed capacity provides a flat 20% discount from list price. This is not a verified public provider offer and is not an existing customer discount.",
+  };
 }
 
 ------------------------------------------------------------
-schema.ts:-
+downgrade.ts:-
 
-import { z } from "zod";
+import type { WorkloadLine } from "../../workload-schema";
+import type { ValidatedModelCatalog } from "../schema";
+import { calculateTokenVolumes, calculateCost } from "./calculations";
+import { getEligibleModels } from "./eligibility";
 
-const nonNegativePrice = z.number().finite().nonnegative();
-
-const validDate = z.string().refine((value) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-
-  const date = new Date(`${value}T00:00:00.000Z`);
-
-  return (
-    !Number.isNaN(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
-  );
-}, "Invalid calendar date");
-
-const priceAvailabilitySchema = z.discriminatedUnion("status", [
-  z.object({
-    status: z.literal("published"),
-    usdPerMillionTokens: nonNegativePrice,
-  }),
-  z.object({
-    status: z.literal("unsupported"),
-    notes: z.string().min(1),
-  }),
-  z.object({
-    status: z.literal("unpublished"),
-    notes: z.string().min(1),
-  }),
-]);
-
-const cachePricingSchema = z.object({
-  cachedInputRead: priceAvailabilitySchema,
-  cacheWrite: priceAvailabilitySchema,
-  storage: priceAvailabilitySchema,
-  explicitCachingSupported: z.boolean(),
-  futureWritePricing: z
-    .object({
-      effectiveFrom: validDate,
-      multiplierOfInputPrice: z.number().finite().positive(),
-      minimumTtlSeconds: z.number().int().positive(),
-      notes: z.string().min(1),
-    })
-    .optional(),
-  notes: z.string().optional(),
-});
-
-const batchPricingSchema = z.object({
-  status: z.enum(["supported", "unsupported", "unpublished"]),
-  inputPricePerMillion: nonNegativePrice.optional(),
-  outputPricePerMillion: nonNegativePrice.optional(),
-  discountPercent: z.number().min(0).max(100).optional(),
-  notes: z.string().optional(),
-}).superRefine((batch, ctx) => {
-  if (
-    batch.status === "supported" &&
-    (batch.inputPricePerMillion === undefined ||
-      batch.outputPricePerMillion === undefined)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Supported batch pricing requires input and output prices",
-    });
-  }
-
-  if (
-    batch.status !== "supported" &&
-    (batch.inputPricePerMillion !== undefined ||
-      batch.outputPricePerMillion !== undefined)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Unsupported or unpublished batch pricing must not contain prices",
-    });
-  }
-});
-
-const pricingRateVariantSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-  description: z.string().min(1),
-  inputPricePerMillion: nonNegativePrice,
-  outputPricePerMillion: nonNegativePrice,
-  cachedInputReadPricePerMillion: nonNegativePrice.optional(),
-});
-
-const modelPricingSchema = z.object({
-  currency: z.literal("USD"),
-  unit: z.literal("USD_PER_1M_TOKENS"),
-  rateBasis: z.enum(["standard", "off_peak"]).optional(),
-  inputPricePerMillion: nonNegativePrice,
-  outputPricePerMillion: nonNegativePrice,
-  alternateRates: z.array(pricingRateVariantSchema).optional(),
-  cache: cachePricingSchema,
-  batch: batchPricingSchema,
-});
-
-const modelSchema = z.object({
-  id: z.string().min(1),
-  providerId: z.string().min(1),
-  apiModelId: z.string().min(1),
-  displayName: z.string().min(1),
-  tier: z.enum(["flagship", "mid", "small"]),
-  status: z.enum(["active", "preview", "deprecated"]),
-  pricing: modelPricingSchema,
-  officialPricingUrl: z.string().url(),
-  dateChecked: validDate,
-  notes: z.array(z.string()),
-});
-
-export const modelCatalogSchema = z.object({
-  version: z.number().int().positive(),
-  checkedAt: validDate,
-  providers: z.array(
-    z.object({
-      id: z.string().min(1),
-      name: z.string().min(1),
-      officialDocsUrl: z.string().url(),
-    })
-  ),
-  models: z.array(modelSchema),
-}).superRefine((catalog, ctx) => {
-  const providerIds = new Set<string>();
-  const modelIds = new Set<string>();
-
-  for (const provider of catalog.providers) {
-    if (providerIds.has(provider.id)) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Duplicate provider ID: ${provider.id}`,
-      });
-    }
-
-    providerIds.add(provider.id);
-  }
-
-  for (const model of catalog.models) {
-    if (modelIds.has(model.id)) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Duplicate model ID: ${model.id}`,
-      });
-    }
-
-    modelIds.add(model.id);
-
-    if (!providerIds.has(model.providerId)) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Unknown provider ID: ${model.providerId}`,
-      });
-    }
-
-    if (model.dateChecked > catalog.checkedAt) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Model ${model.id} has a dateChecked later than checkedAt`,
-      });
-    }
-
-    const alternateRateIds = new Set<string>();
-
-    for (const rate of model.pricing.alternateRates ?? []) {
-      if (alternateRateIds.has(rate.id)) {
-        ctx.addIssue({
-          code: "custom",
-          message: `Duplicate alternate rate ID "${rate.id}" in ${model.id}`,
-        });
-      }
-
-      alternateRateIds.add(rate.id);
-    }
-
-    const futurePricing = model.pricing.cache.futureWritePricing;
-
-    if (
-      futurePricing &&
-      futurePricing.effectiveFrom <= catalog.checkedAt
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Future cache pricing for ${model.id} must start after checkedAt`,
-      });
-    }
-  }
-});
-
-export type ValidatedModelCatalog = z.infer<typeof modelCatalogSchema>;
-
-------------------------------------------------------------
-types.ts:-
-
-export type ModelTier = "flagship" | "mid" | "small";
-
-export type ModelStatus = "active" | "preview" | "deprecated";
-
-export type PricingRateBasis = "standard" | "off_peak";
-
-export interface ProviderRecord {
-  id: string;
-  name: string;
-  officialDocsUrl: string;
+export interface ModelOption {
+  modelId: string;
+  modelName: string;
+  providerId: string;
+  tier: string;
+  monthlyCost: number;
+  monthlySavings: number;
+  tradeOff: string;
 }
 
-export type PriceAvailability =
-  | {
-      status: "published";
-      usdPerMillionTokens: number;
+export function getTopModelOptions(
+  workload: WorkloadLine,
+  catalog: ValidatedModelCatalog
+): ModelOption[] {
+  const current = catalog.models.find(
+    (m) => m.id === workload.modelId && m.providerId === workload.providerId
+  );
+
+  if (!current) {
+    throw new Error(`Current model not found: ${workload.modelId}`);
+  }
+
+  const tokens = calculateTokenVolumes(workload);
+
+  const currentCost = calculateCost(
+    tokens,
+    current.pricing.inputPricePerMillion,
+    current.pricing.outputPricePerMillion
+  ).totalCost;
+
+  return getEligibleModels(workload, catalog)
+    .map((model) => {
+      const cost = calculateCost(
+        tokens,
+        model.pricing.inputPricePerMillion,
+        model.pricing.outputPricePerMillion
+      ).totalCost;
+
+      return {
+        modelId: model.id,
+        modelName: model.displayName,
+        providerId: model.providerId,
+        tier: model.tier,
+        monthlyCost: cost,
+        monthlySavings: currentCost - cost,
+        tradeOff:
+          model.tier === current.tier
+            ? "Same catalog tier; compare task performance before switching."
+            : `Changes from ${current.tier} to ${model.tier}; validate quality on representative tasks.`,
+      };
+    })
+    .sort((a, b) => a.monthlyCost - b.monthlyCost)
+    .slice(0, 3);
+}
+
+------------------------------------------------------------
+optimizer.ts:-
+
+import type { WorkloadLine } from "../../workload-schema";
+import type { ValidatedModelCatalog } from "../schema";
+
+import { calculateBaseline, calculateTokenVolumes, calculateCost } from "./calculations";
+import { getTopModelOptions } from "./downgrade";
+import { calculateCachingScenario } from "./caching";
+import { calculateBatchScenario } from "./batch";
+import { calculateRoutingScenario } from "./routing";
+import { calculateCommittedCapacityScenario } from "./committed-capacity";
+
+export interface OptimizerResult {
+    productGuidance: string;
+  status: "optimized" | "no_bill_to_optimize";
+  currency: "USD";
+  currentMonthlySpend: number;
+  optimizedMonthlySpend: number;
+  monthlySavings: number;
+  savingsPercentage: number;
+  annualSavings: number;
+  selectedScenario: string;
+  catalogVersion: number;
+  pricingCheckedAt: string;
+  workloads: Array<{
+    workloadId: string;
+    currentCost: number;
+    optimizedCost: number;
+    recommendedModel: string;
+    recommendationReason: string;
+    topModelOptions: ReturnType<typeof getTopModelOptions>;
+  }>;
+  savingsByLever: {
+    modelChange: number;
+    caching: number;
+    batch: number;
+    routing: number;
+    committedCapacity: number;
+  };
+  assumptions: string[];
+  unsupportedOptimizations: string[];
+}
+
+export function optimizeWorkloads(
+  workloads: WorkloadLine[],
+  catalog: ValidatedModelCatalog
+): OptimizerResult {
+  const baseline = calculateBaseline(workloads, catalog);
+
+  const savingsByLever = {
+    modelChange: 0,
+    caching: 0,
+    batch: 0,
+    routing: 0,
+    committedCapacity: 0,
+  };
+
+  const assumptions: string[] = [
+    "All calculations use the supplied validated pricing catalog.",
+    "The engine performs deterministic calculations and does not call an LLM.",
+    "Money is rounded only for display.",
+    "Quality eligibility uses catalog tiers, not task-specific benchmark scores.",
+  ];
+
+  const unsupportedOptimizations: string[] = [];
+
+  const workloadResults: OptimizerResult["workloads"] = [];
+
+  let modelScenarioTotal = 0;
+  let routingScenarioTotal = 0;
+  let routingAvailable = false;
+
+  for (const workload of workloads) {
+    const currentModel = catalog.models.find(
+      (m) =>
+        m.id === workload.modelId &&
+        m.providerId === workload.providerId
+    );
+
+    if (!currentModel) {
+      throw new Error(`Model not found: ${workload.modelId}`);
     }
-  | {
-      status: "unsupported" | "unpublished";
-      notes: string;
+
+    const currentCost = baseline.workloads.find(
+      (w) => w.workloadId === workload.id
+    )!.costs.totalCost;
+
+    const options = getTopModelOptions(workload, catalog);
+
+    if (options.length === 0) {
+      throw new Error(
+        `No eligible model for workload ${workload.id}`
+      );
+    }
+
+    const recommended = catalog.models.find(
+      (m) => m.id === options[0].modelId
+    )!;
+
+    const tokens = calculateTokenVolumes(workload);
+
+    const recommendedFullCost = calculateCost(
+      tokens,
+      recommended.pricing.inputPricePerMillion,
+      recommended.pricing.outputPricePerMillion
+    ).totalCost;
+
+    const modelChangeSavings = currentCost - recommendedFullCost;
+
+    // Split requests into non-overlapping synchronous and batch segments.
+    const batchShare = workload.batchEligiblePercent / 100;
+    const syncShare = 1 - batchShare;
+
+    const syncWorkload = {
+      ...workload,
+      monthlyRequests: workload.monthlyRequests * syncShare,
+      batchEligiblePercent: 0,
     };
 
-export interface FutureCacheWritePricing {
-  effectiveFrom: string;
-  multiplierOfInputPrice: number;
-  minimumTtlSeconds: number;
-  notes: string;
+    const batchWorkload = {
+      ...workload,
+      monthlyRequests: workload.monthlyRequests * batchShare,
+      repeatedPrefixPercent: 0,
+    };
+
+    // Cache applies only to synchronous requests.
+    const cache = calculateCachingScenario(
+      syncWorkload,
+      recommended
+    );
+
+    const syncTokens = calculateTokenVolumes(syncWorkload);
+
+    const normalSyncCost = calculateCost(
+      syncTokens,
+      recommended.pricing.inputPricePerMillion,
+      recommended.pricing.outputPricePerMillion
+    ).totalCost;
+
+const syncCost =
+  cache.supported && cache.savings > 0
+    ? cache.optimizedCost
+    : normalSyncCost;
+
+    if (!cache.supported && workload.repeatedPrefixPercent > 0) {
+      unsupportedOptimizations.push(
+        `${workload.id}: caching unavailable — ${cache.reason}`
+      );
+    }
+
+    // Batch applies only to the separate asynchronous request segment.
+    const batch = calculateBatchScenario(
+      batchWorkload,
+      recommended
+    );
+
+    const batchTokens = calculateTokenVolumes(batchWorkload);
+
+    const normalBatchCost = calculateCost(
+      batchTokens,
+      recommended.pricing.inputPricePerMillion,
+      recommended.pricing.outputPricePerMillion
+    ).totalCost;
+
+const batchCost =
+  batch.supported && batch.savings > 0
+    ? batch.optimizedCost
+    : normalBatchCost;
+
+    if (!batch.supported && workload.batchEligiblePercent > 0) {
+      unsupportedOptimizations.push(
+        `${workload.id}: batch unavailable — ${batch.reason}`
+      );
+    }
+
+    const modelOptimizedCost = syncCost + batchCost;
+
+    modelScenarioTotal += modelOptimizedCost;
+
+    // Record lever savings for this model-based scenario.
+    savingsByLever.modelChange += modelChangeSavings;
+    savingsByLever.caching += cache.supported ? cache.savings : 0;
+    savingsByLever.batch += batch.supported ? batch.savings : 0;
+
+    // Routing is calculated independently from model downgrade,
+    // caching and batch to avoid overlapping savings.
+    const routing = calculateRoutingScenario(workload, catalog);
+
+    if (routing.supported) {
+      routingAvailable = true;
+      routingScenarioTotal += routing.optimizedCost;
+    } else {
+      routingScenarioTotal += currentCost;
+    }
+
+    assumptions.push(
+      `${workload.id}: recommended model ${recommended.id} selected from eligible tiers.`
+    );
+
+    if (cache.supported) {
+      assumptions.push(...cache.assumptions);
+    }
+
+    if (batch.supported && batch.assumptions) {
+      assumptions.push(...batch.assumptions);
+    }
+
+    workloadResults.push({
+      workloadId: workload.id,
+      currentCost,
+      optimizedCost: modelOptimizedCost,
+      recommendedModel: recommended.id,
+      recommendationReason:
+        `Cheapest eligible model under the ${workload.qualityRequirement} tier policy.`,
+      topModelOptions: options,
+    });
+  }
+
+  // Keep baseline as a valid alternative.
+  const routingChosen =
+    routingAvailable && routingScenarioTotal < Math.min(
+      baseline.totalMonthlyCost,
+      modelScenarioTotal
+    );
+
+  const preCapacityCost = Math.min(
+    baseline.totalMonthlyCost,
+    modelScenarioTotal,
+    routingScenarioTotal
+  );
+
+  if (routingChosen) {
+    savingsByLever.modelChange = 0;
+    savingsByLever.caching = 0;
+    savingsByLever.batch = 0;
+    savingsByLever.routing =
+      baseline.totalMonthlyCost - routingScenarioTotal;
+
+    assumptions.push(
+      "Routing was selected as an alternative scenario; global downgrade, caching and batch savings were not stacked."
+    );
+  } else if (modelScenarioTotal >= baseline.totalMonthlyCost) {
+    savingsByLever.modelChange = 0;
+    savingsByLever.caching = 0;
+    savingsByLever.batch = 0;
+  } else {
+    savingsByLever.routing = 0;
+  }
+
+  const committed = calculateCommittedCapacityScenario(
+    preCapacityCost
+  );
+
+  savingsByLever.committedCapacity = committed.savings;
+
+  assumptions.push(committed.assumption);
+
+  const optimizedMonthlySpend = committed.optimizedCost;
+  const monthlySavings =
+    baseline.totalMonthlyCost - optimizedMonthlySpend;
+
+  const savingsPercentage =
+    baseline.totalMonthlyCost > 0
+      ? (monthlySavings / baseline.totalMonthlyCost) * 100
+      : 0;
+
+  if (baseline.totalMonthlyCost === 0) {
+    assumptions.push("No bill to optimize: current monthly spend is zero.");
+  }
+
+  const operationalSavings =
+  savingsByLever.modelChange +
+  savingsByLever.caching +
+  savingsByLever.batch +
+  savingsByLever.routing;
+
+let productGuidance: string;
+
+if (monthlySavings > 1000) {
+  productGuidance =
+    "Estimated savings exceed $1,000/month. Meterline may help capture additional savings.";
+} else if (operationalSavings < 50) {
+  productGuidance =
+    "Estimated operational savings are below $50/month or the workload is already efficient. Tell me when prices drop for my stack.";
+} else {
+  productGuidance =
+    "Optimization opportunities identified. Validate the estimated savings before implementation.";
 }
 
-export interface CachePricing {
-  cachedInputRead: PriceAvailability;
-  cacheWrite: PriceAvailability;
-  storage: PriceAvailability;
-  explicitCachingSupported: boolean;
-  futureWritePricing?: FutureCacheWritePricing;
-  notes?: string;
-}
-
-export interface BatchPricing {
-  status: "supported" | "unsupported" | "unpublished";
-  inputPricePerMillion?: number;
-  outputPricePerMillion?: number;
-  discountPercent?: number;
-  notes?: string;
-}
-
-export interface PricingRateVariant {
-  id: string;
-  label: string;
-  description: string;
-  inputPricePerMillion: number;
-  outputPricePerMillion: number;
-  cachedInputReadPricePerMillion?: number;
-}
-
-export interface ModelPricing {
-  currency: "USD";
-  unit: "USD_PER_1M_TOKENS";
-  rateBasis?: PricingRateBasis;
-  inputPricePerMillion: number;
-  outputPricePerMillion: number;
-  alternateRates?: PricingRateVariant[];
-  cache: CachePricing;
-  batch: BatchPricing;
-}
-
-export interface ModelRecord {
-  id: string;
-  providerId: string;
-  apiModelId: string;
-  displayName: string;
-  tier: ModelTier;
-  status: ModelStatus;
-  pricing: ModelPricing;
-  officialPricingUrl: string;
-  dateChecked: string;
-  notes: string[];
-}
-
-export interface ModelCatalog {
-  version: number;
-  checkedAt: string;
-  providers: ProviderRecord[];
-  models: ModelRecord[];
+  return {
+    status:
+      baseline.totalMonthlyCost === 0
+        ? "no_bill_to_optimize"
+        : "optimized",
+    currency: "USD",
+    currentMonthlySpend: baseline.totalMonthlyCost,
+    optimizedMonthlySpend,
+    monthlySavings,
+    savingsPercentage,
+    annualSavings: monthlySavings * 12,
+    selectedScenario: routingChosen
+      ? "routing"
+      : "model-change-caching-batch",
+    catalogVersion: catalog.version,
+    pricingCheckedAt: catalog.checkedAt,
+    workloads: workloadResults,
+    savingsByLever,
+    assumptions,
+    unsupportedOptimizations,
+    productGuidance,
+  };
 }
 
 ------------------------------------------------------------
-workload-schema.ts:-
+routing.ts:-
 
-import { z } from "zod";
-import { isValidProviderModel } from "./models";
+import type { WorkloadLine } from "../../workload-schema";
+import type { ValidatedModelCatalog } from "../schema";
+import { calculateTokenVolumes, calculateCost } from "./calculations";
+import { getEligibleModels } from "./eligibility";
 
+const EASY_REQUEST_SHARE = 0.30;
 
-
-export const taskTypes = [
+const ROUTABLE_TASKS = [
   "chat",
   "classification_extraction",
   "summarization",
-  "code_generation",
   "rag_qa",
-  "agentic_multi_step",
-] as const;
+];
 
-export const qualityRequirements = [
-  "frontier",
-  "good_enough",
-  "cheapest_that_works",
-] as const;
-
-export const workloadLineSchema = z
-  .object({
-    id: z.string().min(1, "Workload ID is required"),
-
-    providerId: z.string().min(1, "Select a provider"),
-
-    modelId: z.string().min(1, "Select a model"),
-
-    monthlyRequests: z
-      .number()
-      .finite("Enter a valid number")
-      .int("Requests must be a whole number")
-      .min(1, "Enter at least 1 request")
-      .max(100_000_000, "Maximum is 100 million requests"),
-
-    averageInputTokens: z
-      .number()
-      .finite("Enter a valid number")
-      .min(0, "Cannot be negative")
-      .max(10_000_000, "Maximum is 10 million tokens"),
-
-    averageOutputTokens: z
-      .number()
-      .finite("Enter a valid number")
-      .min(0, "Cannot be negative")
-      .max(10_000_000, "Maximum is 10 million tokens"),
-
-    taskType: z.enum(taskTypes, {
-      error: "Select a task type",
-    }),
-
-    qualityRequirement: z.enum(qualityRequirements, {
-      error: "Select a quality requirement",
-    }),
-
-    repeatedPrefixPercent: z
-      .number()
-      .finite("Enter a valid percentage")
-      .min(0, "Minimum is 0%")
-      .max(100, "Maximum is 100%"),
-
-    batchEligiblePercent: z
-      .number()
-      .finite("Enter a valid percentage")
-      .min(0, "Minimum is 0%")
-      .max(100, "Maximum is 100%"),
-  })
-  .superRefine((workload, context) => {
-    if (
-      workload.providerId &&
-      workload.modelId &&
-      !isValidProviderModel(workload.providerId, workload.modelId)
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["modelId"],
-        message: "This model does not belong to the selected provider",
-      });
+export type RoutingResult =
+  | {
+      supported: false;
+      optimizedCost: 0;
+      savings: 0;
+      easyShare: number;
+      reason: string;
     }
-  });
+  | {
+      supported: true;
+      optimizedCost: number;
+      savings: number;
+      easyShare: number;
+      easyModelId: string;
+      hardShare: number;
+      assumptions: string[];
+    };
 
-export const workloadLinesSchema = z
-  .array(workloadLineSchema)
-  .min(1, "Add at least one workload");
+export function calculateRoutingScenario(
+  workload: WorkloadLine,
+  catalog: ValidatedModelCatalog
+): RoutingResult {
+  const current = catalog.models.find(
+    (m) =>
+      m.id === workload.modelId &&
+      m.providerId === workload.providerId
+  );
 
-export type WorkloadLine = z.infer<typeof workloadLineSchema>;
-export type TaskType = (typeof taskTypes)[number];
-export type QualityRequirement =
-  (typeof qualityRequirements)[number];
+  if (!current) {
+    throw new Error(`Model not found: ${workload.modelId}`);
+  }
 
+  if (!ROUTABLE_TASKS.includes(workload.taskType)) {
+    return {
+      supported: false,
+      optimizedCost: 0,
+      savings: 0,
+      easyShare: EASY_REQUEST_SHARE,
+      reason: "This task is not enabled for the illustrative routing scenario.",
+    };
+  }
 
-export const workloadFormSchema = z.object({
-  workloads: workloadLinesSchema,
-});
+  const smallModels = getEligibleModels(
+    {
+      ...workload,
+      qualityRequirement: "cheapest_that_works",
+    },
+    catalog
+  ).filter(
+    (m) => m.tier === "small" && m.id !== current.id
+  );
 
-------------------------------------------------------------
-[END]
+  if (smallModels.length === 0) {
+    return {
+      supported: false,
+      optimizedCost: 0,
+      savings: 0,
+      easyShare: EASY_REQUEST_SHARE,
+      reason: "No eligible small model is available.",
+    };
+  }
+
+  const tokens = calculateTokenVolumes(workload);
+
+  const easyModel = smallModels
+    .map((model) => ({
+      model,
+      cost: calculateCost(
+        tokens,
+        model.pricing.inputPricePerMillion,
+        model.pricing.outputPricePerMillion
+      ).totalCost,
+    }))
+    .sort((a, b) => a.cost - b.cost)[0].model;
+
+  const currentCost = calculateCost(
+    tokens,
+    current.pricing.inputPricePerMillion,
+    current.pricing.outputPricePerMillion
+  ).totalCost;
+
+  const easyCost = calculateCost(
+    {
+      monthlyInputTokens:
+        tokens.monthlyInputTokens * EASY_REQUEST_SHARE,
+      monthlyOutputTokens:
+        tokens.monthlyOutputTokens * EASY_REQUEST_SHARE,
+      monthlyTotalTokens:
+        tokens.monthlyTotalTokens * EASY_REQUEST_SHARE,
+    },
+    easyModel.pricing.inputPricePerMillion,
+    easyModel.pricing.outputPricePerMillion
+  ).totalCost;
+
+  const hardCost = currentCost * (1 - EASY_REQUEST_SHARE);
+
+  const optimizedCost = easyCost + hardCost;
+
+  return {
+    supported: true,
+    optimizedCost,
+    savings: Math.max(0, currentCost - optimizedCost),
+    easyShare: EASY_REQUEST_SHARE,
+    easyModelId: easyModel.id,
+    hardShare: 1 - EASY_REQUEST_SHARE,
+    assumptions: [
+      "30% of requests are assumed to be easy.",
+      "70% remain on the current model.",
+      "Routing is an alternative to global model downgrade.",
+      "Actual routing requires request classification and quality validation.",
+    ],
+  };
+}
