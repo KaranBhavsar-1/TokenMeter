@@ -1,0 +1,100 @@
+
+import { describe, expect, it } from "vitest";
+import {
+  workloadLinesSchema,
+  type WorkloadLine,
+} from "./workload-schema";
+
+const validWorkload: WorkloadLine = {
+  id: "test-workload-1",
+  providerId: "openai",
+  modelId: "gpt-4.1-mini",
+  monthlyRequests: 100000,
+  averageInputTokens: 1000,
+  averageOutputTokens: 300,
+  taskType: "chat",
+  qualityRequirement: "good_enough",
+  repeatedPrefixPercent: 40,
+  batchEligiblePercent: 20,
+};
+
+describe("Workload validation", () => {
+  it("accepts a valid workload", () => {
+    expect(workloadLinesSchema.safeParse([validWorkload]).success).toBe(true);
+  });
+
+  it("accepts multiple valid workloads", () => {
+    const second = {
+      ...validWorkload,
+      id: "test-workload-2",
+      providerId: "google",
+      modelId: "gemini-2.5-flash",
+    };
+
+    expect(
+      workloadLinesSchema.safeParse([validWorkload, second]).success
+    ).toBe(true);
+  });
+
+  it("rejects an empty workload array", () => {
+    expect(workloadLinesSchema.safeParse([]).success).toBe(false);
+  });
+
+  it("rejects negative monthly requests", () => {
+    const result = workloadLinesSchema.safeParse([
+      { ...validWorkload, monthlyRequests: -1 },
+    ]);
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects negative input tokens", () => {
+    const result = workloadLinesSchema.safeParse([
+      { ...validWorkload, averageInputTokens: -10 },
+    ]);
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects percentages above 100", () => {
+    const result = workloadLinesSchema.safeParse([
+      { ...validWorkload, batchEligiblePercent: 101 },
+    ]);
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects percentages below 0", () => {
+    const result = workloadLinesSchema.safeParse([
+      { ...validWorkload, repeatedPrefixPercent: -1 },
+    ]);
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a model belonging to a different provider", () => {
+    const result = workloadLinesSchema.safeParse([
+      {
+        ...validWorkload,
+        providerId: "google",
+        modelId: "gpt-4.1-mini",
+      },
+    ]);
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects Infinity and NaN", () => {
+    expect(
+      workloadLinesSchema.safeParse([
+        { ...validWorkload, monthlyRequests: Infinity },
+      ]).success
+    ).toBe(false);
+
+    expect(
+      workloadLinesSchema.safeParse([
+        { ...validWorkload, averageInputTokens: NaN },
+      ]).success
+    ).toBe(false);
+  });
+});

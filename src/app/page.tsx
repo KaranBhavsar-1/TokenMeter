@@ -428,7 +428,8 @@ export default function Home() {
           </div>
         </div>
         <p className="mx-auto mt-5 max-w-7xl text-xs text-slate-600">
-          © {new Date().getFullYear()} Meterline. Assignment project concept.
+          {/* © {new Date().getFullYear()} Meterline. Assignment project concept. */}
+          © 2026 Meterline. Assignment project concept.
         </p>
       </footer>
     </main>
