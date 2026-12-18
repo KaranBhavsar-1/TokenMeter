@@ -56,3 +56,71 @@ These tiers are proxies, not benchmark guarantees.
 No LLM or external API is called by the engine.
 
 The same validated workload and catalog produce the same result.
+
+
+## Phase 5: Natural-language workload intake
+
+### Data flow
+
+User description
+    |
+    v
+POST /api/intake
+    |
+    v
+Request validation (Zod)
+    |
+    v
+IP rate limit (Redis)
+    |
+    v
+Daily usage guard
+    |
+    v
+Gemini structured extraction
+    |
+    v
+JSON parsing
+    |
+    v
+Independent Zod validation
+    |
+    v
+Reviewable extraction response
+    |
+    v
+User edits manual workload form
+    |
+    v
+Explicit Calculate action
+    |
+    v
+Existing deterministic Phase 4 engine
+
+### AI boundary
+
+Gemini is only responsible for extracting workload information.
+
+Gemini cannot:
+- Calculate costs.
+- Calculate savings.
+- Select optimized models.
+- Access the pricing engine.
+- Modify the pricing catalog.
+
+### Failure handling
+
+If Gemini fails, the user can continue through manual entry.
+
+If Redis is unavailable, AI intake fails closed.
+
+The manual workflow does not require Gemini credentials.
+
+### Security
+
+- API key stays server-side.
+- Input length limited to 3000 characters.
+- Maximum 5 AI requests per IP per hour.
+- Daily usage tracked in Redis.
+- Output validated independently with Zod.
+- Sensitive descriptions are not logged.

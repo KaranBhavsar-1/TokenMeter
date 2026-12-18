@@ -162,7 +162,37 @@ describe("Caching", () => {
 
     expect(result.supported).toBe(false);
   });
+  it("does not recommend caching when cache pricing is more expensive", () => {
+  const model = catalog.models[0];
+
+  const expensiveCacheModel = {
+    ...model,
+    pricing: {
+      ...model.pricing,
+      cache: {
+        ...model.pricing.cache,
+        cachedInputRead: {
+          status: "published" as const,
+          usdPerMillionTokens: 15,
+        },
+        cacheWrite: {
+          status: "published" as const,
+          usdPerMillionTokens: 20,
+        },
+      },
+    },
+  };
+
+  const result = calculateCachingScenario(
+    workload,
+    expensiveCacheModel
+  );
+
+  expect(result.supported).toBe(false);
+  expect(result.savings).toBe(0);
 });
+});
+
 
 describe("Batch", () => {
   it("applies batch prices to only eligible requests", () => {
@@ -188,6 +218,29 @@ describe("Batch", () => {
 
     expect(result.supported).toBe(false);
   });
+  it("does not recommend batch when batch pricing is more expensive", () => {
+  const model = catalog.models[0];
+
+  const expensiveBatchModel = {
+    ...model,
+    pricing: {
+      ...model.pricing,
+      batch: {
+        status: "supported" as const,
+        inputPricePerMillion: 15,
+        outputPricePerMillion: 25,
+      },
+    },
+  };
+
+  const result = calculateBatchScenario(
+    workload,
+    expensiveBatchModel
+  );
+
+  expect(result.supported).toBe(false);
+  expect(result.savings).toBe(0);
+});
 });
 
 describe("Routing", () => {

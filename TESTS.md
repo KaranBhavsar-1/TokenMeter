@@ -40,3 +40,39 @@ npx tsc --noEmit
 
 Synthetic pricing fixtures are used for unit tests.
 They must not be interpreted as current provider prices.
+
+
+
+## Phase 5 tests
+
+### Request validation
+- Valid description accepted.
+- Empty description rejected.
+- Missing description rejected.
+- Description over 3000 characters rejected.
+- Unexpected properties rejected.
+
+### Extraction validation
+- Valid structured JSON accepted.
+- Missing fields represented as null.
+- Negative token counts rejected.
+- Invalid task types rejected.
+- Invalid quality requirements rejected.
+- Invalid percentage values rejected.
+- More than 10 workloads rejected.
+
+### API tests still required
+- Gemini timeout returns fallback.
+- Gemini unavailable returns fallback.
+- Malformed JSON returns fallback.
+- Invalid model requires user selection.
+- Rate-limited requests do not call Gemini.
+- Daily budget prevents additional AI calls.
+- Redis failure prevents AI calls.
+
+### UI tests still required
+- Extracted fields are editable.
+- Inferred fields are visually identified.
+- Missing fields require user attention.
+- Manual entry works without Gemini.
+- Extraction never automatically triggers calculation.

@@ -91,6 +91,14 @@ export function calculateCachingScenario(
   const optimizedCost =
     optimizedInputCost + outputCost;
 
+  // Do not recommend caching when published cache prices
+  // make the workload more expensive than standard pricing.
+  if (optimizedCost >= baselineCost) {
+    return unsupported(
+      "Published cache pricing does not reduce the estimated workload cost."
+    );
+  }
+
   return {
     supported: true,
     baselineCost,

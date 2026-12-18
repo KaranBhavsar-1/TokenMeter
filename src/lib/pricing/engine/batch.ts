@@ -43,6 +43,20 @@ export function calculateBatchScenario(
     (eligibleInput / 1_000_000) * batch.inputPricePerMillion +
     (eligibleOutput / 1_000_000) * batch.outputPricePerMillion;
 
+  // Do not recommend batch processing when its published
+  // prices are not cheaper than standard list pricing.
+  if (optimizedCost >= baselineCost) {
+    return {
+      supported: false,
+      baselineCost: 0,
+      optimizedCost: 0,
+      savings: 0,
+      eligibleRequestsPercent: workload.batchEligiblePercent,
+      reason:
+        "Published batch pricing does not reduce the estimated eligible workload cost.",
+    };
+  }
+
   return {
     supported: true,
     baselineCost,

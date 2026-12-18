@@ -1,3 +1,64 @@
+batch.ts:-
+
+import type { WorkloadLine } from "../../workload-schema";
+import type { ModelRecord } from "../types";
+import { calculateTokenVolumes } from "./calculations";
+
+export function calculateBatchScenario(
+  workload: WorkloadLine,
+  model: ModelRecord
+) {
+  const tokens = calculateTokenVolumes(workload);
+  const percentage = workload.batchEligiblePercent / 100;
+
+  const eligibleInput = tokens.monthlyInputTokens * percentage;
+  const eligibleOutput = tokens.monthlyOutputTokens * percentage;
+
+  const normalInput = tokens.monthlyInputTokens - eligibleInput;
+  const normalOutput = tokens.monthlyOutputTokens - eligibleOutput;
+
+  const pricing = model.pricing;
+  const batch = pricing.batch;
+
+  if (
+    batch.status !== "supported" ||
+    batch.inputPricePerMillion === undefined ||
+    batch.outputPricePerMillion === undefined ||
+    percentage <= 0
+  ) {
+    return {
+      supported: false,
+      baselineCost: 0,
+      optimizedCost: 0,
+      savings: 0,
+      eligibleRequestsPercent: workload.batchEligiblePercent,
+      reason: "Published batch pricing is unavailable or no requests are eligible.",
+    };
+  }
+
+  const baselineCost =
+    (eligibleInput / 1_000_000) * pricing.inputPricePerMillion +
+    (eligibleOutput / 1_000_000) * pricing.outputPricePerMillion;
+
+  const optimizedCost =
+    (eligibleInput / 1_000_000) * batch.inputPricePerMillion +
+    (eligibleOutput / 1_000_000) * batch.outputPricePerMillion;
+
+  return {
+    supported: true,
+    baselineCost,
+    optimizedCost,
+    savings: Math.max(0, baselineCost - optimizedCost),
+    eligibleRequestsPercent: workload.batchEligiblePercent,
+    assumptions: [
+      "Only the user-declared batch-eligible request percentage is included.",
+      "Remaining requests retain standard list pricing.",
+      "Batch requests may take up to the provider's documented batch processing window.",
+    ],
+  };
+}
+
+------------------------------------------------------------
 caching.ts:-
 
 import type { WorkloadLine } from "../../workload-schema";
@@ -200,317 +261,49 @@ export function getTopModelOptions(
 }
 
 ------------------------------------------------------------
-optimizer.ts:-
+eligibility.ts:-
 
-import type { WorkloadLine } from "../../workload-schema";
+import type { WorkloadLine, QualityRequirement } from "../../workload-schema";
 import type { ValidatedModelCatalog } from "../schema";
+import { calculateTokenVolumes, calculateCost } from "./calculations";
 
-import { calculateBaseline, calculateTokenVolumes, calculateCost } from "./calculations";
-import { getTopModelOptions } from "./downgrade";
-import { calculateCachingScenario } from "./caching";
-import { calculateBatchScenario } from "./batch";
-import { calculateRoutingScenario } from "./routing";
-import { calculateCommittedCapacityScenario } from "./committed-capacity";
+const eligibleTiers: Record<QualityRequirement, string[]> = {
+  frontier: ["flagship"],
+  good_enough: ["flagship", "mid"],
+  cheapest_that_works: ["flagship", "mid", "small"],
+};
 
-export interface OptimizerResult {
-    productGuidance: string;
-  status: "optimized" | "no_bill_to_optimize";
-  currency: "USD";
-  currentMonthlySpend: number;
-  optimizedMonthlySpend: number;
-  monthlySavings: number;
-  savingsPercentage: number;
-  annualSavings: number;
-  selectedScenario: string;
-  catalogVersion: number;
-  pricingCheckedAt: string;
-  workloads: Array<{
-    workloadId: string;
-    currentCost: number;
-    optimizedCost: number;
-    recommendedModel: string;
-    recommendationReason: string;
-    topModelOptions: ReturnType<typeof getTopModelOptions>;
-  }>;
-  savingsByLever: {
-    modelChange: number;
-    caching: number;
-    batch: number;
-    routing: number;
-    committedCapacity: number;
-  };
-  assumptions: string[];
-  unsupportedOptimizations: string[];
-}
-
-export function optimizeWorkloads(
-  workloads: WorkloadLine[],
+export function getEligibleModels(
+  workload: WorkloadLine,
   catalog: ValidatedModelCatalog
-): OptimizerResult {
-  const baseline = calculateBaseline(workloads, catalog);
-
-  const savingsByLever = {
-    modelChange: 0,
-    caching: 0,
-    batch: 0,
-    routing: 0,
-    committedCapacity: 0,
-  };
-
-  const assumptions: string[] = [
-    "All calculations use the supplied validated pricing catalog.",
-    "The engine performs deterministic calculations and does not call an LLM.",
-    "Money is rounded only for display.",
-    "Quality eligibility uses catalog tiers, not task-specific benchmark scores.",
-  ];
-
-  const unsupportedOptimizations: string[] = [];
-
-  const workloadResults: OptimizerResult["workloads"] = [];
-
-  let modelScenarioTotal = 0;
-  let routingScenarioTotal = 0;
-  let routingAvailable = false;
-
-  for (const workload of workloads) {
-    const currentModel = catalog.models.find(
-      (m) =>
-        m.id === workload.modelId &&
-        m.providerId === workload.providerId
-    );
-
-    if (!currentModel) {
-      throw new Error(`Model not found: ${workload.modelId}`);
-    }
-
-    const currentCost = baseline.workloads.find(
-      (w) => w.workloadId === workload.id
-    )!.costs.totalCost;
-
-    const options = getTopModelOptions(workload, catalog);
-
-    if (options.length === 0) {
-      throw new Error(
-        `No eligible model for workload ${workload.id}`
-      );
-    }
-
-    const recommended = catalog.models.find(
-      (m) => m.id === options[0].modelId
-    )!;
-
-    const tokens = calculateTokenVolumes(workload);
-
-    const recommendedFullCost = calculateCost(
-      tokens,
-      recommended.pricing.inputPricePerMillion,
-      recommended.pricing.outputPricePerMillion
-    ).totalCost;
-
-    const modelChangeSavings = currentCost - recommendedFullCost;
-
-    // Split requests into non-overlapping synchronous and batch segments.
-    const batchShare = workload.batchEligiblePercent / 100;
-    const syncShare = 1 - batchShare;
-
-    const syncWorkload = {
-      ...workload,
-      monthlyRequests: workload.monthlyRequests * syncShare,
-      batchEligiblePercent: 0,
-    };
-
-    const batchWorkload = {
-      ...workload,
-      monthlyRequests: workload.monthlyRequests * batchShare,
-      repeatedPrefixPercent: 0,
-    };
-
-    // Cache applies only to synchronous requests.
-    const cache = calculateCachingScenario(
-      syncWorkload,
-      recommended
-    );
-
-    const syncTokens = calculateTokenVolumes(syncWorkload);
-
-    const normalSyncCost = calculateCost(
-      syncTokens,
-      recommended.pricing.inputPricePerMillion,
-      recommended.pricing.outputPricePerMillion
-    ).totalCost;
-
-const syncCost =
-  cache.supported && cache.savings > 0
-    ? cache.optimizedCost
-    : normalSyncCost;
-
-    if (!cache.supported && workload.repeatedPrefixPercent > 0) {
-      unsupportedOptimizations.push(
-        `${workload.id}: caching unavailable — ${cache.reason}`
-      );
-    }
-
-    // Batch applies only to the separate asynchronous request segment.
-    const batch = calculateBatchScenario(
-      batchWorkload,
-      recommended
-    );
-
-    const batchTokens = calculateTokenVolumes(batchWorkload);
-
-    const normalBatchCost = calculateCost(
-      batchTokens,
-      recommended.pricing.inputPricePerMillion,
-      recommended.pricing.outputPricePerMillion
-    ).totalCost;
-
-const batchCost =
-  batch.supported && batch.savings > 0
-    ? batch.optimizedCost
-    : normalBatchCost;
-
-    if (!batch.supported && workload.batchEligiblePercent > 0) {
-      unsupportedOptimizations.push(
-        `${workload.id}: batch unavailable — ${batch.reason}`
-      );
-    }
-
-    const modelOptimizedCost = syncCost + batchCost;
-
-    modelScenarioTotal += modelOptimizedCost;
-
-    // Record lever savings for this model-based scenario.
-    savingsByLever.modelChange += modelChangeSavings;
-    savingsByLever.caching += cache.supported ? cache.savings : 0;
-    savingsByLever.batch += batch.supported ? batch.savings : 0;
-
-    // Routing is calculated independently from model downgrade,
-    // caching and batch to avoid overlapping savings.
-    const routing = calculateRoutingScenario(workload, catalog);
-
-    if (routing.supported) {
-      routingAvailable = true;
-      routingScenarioTotal += routing.optimizedCost;
-    } else {
-      routingScenarioTotal += currentCost;
-    }
-
-    assumptions.push(
-      `${workload.id}: recommended model ${recommended.id} selected from eligible tiers.`
-    );
-
-    if (cache.supported) {
-      assumptions.push(...cache.assumptions);
-    }
-
-    if (batch.supported && batch.assumptions) {
-      assumptions.push(...batch.assumptions);
-    }
-
-    workloadResults.push({
-      workloadId: workload.id,
-      currentCost,
-      optimizedCost: modelOptimizedCost,
-      recommendedModel: recommended.id,
-      recommendationReason:
-        `Cheapest eligible model under the ${workload.qualityRequirement} tier policy.`,
-      topModelOptions: options,
-    });
-  }
-
-  // Keep baseline as a valid alternative.
-  const routingChosen =
-    routingAvailable && routingScenarioTotal < Math.min(
-      baseline.totalMonthlyCost,
-      modelScenarioTotal
-    );
-
-  const preCapacityCost = Math.min(
-    baseline.totalMonthlyCost,
-    modelScenarioTotal,
-    routingScenarioTotal
+) {
+  return catalog.models.filter(
+    (model) =>
+      model.status === "active" &&
+      eligibleTiers[workload.qualityRequirement].includes(model.tier)
   );
-
-  if (routingChosen) {
-    savingsByLever.modelChange = 0;
-    savingsByLever.caching = 0;
-    savingsByLever.batch = 0;
-    savingsByLever.routing =
-      baseline.totalMonthlyCost - routingScenarioTotal;
-
-    assumptions.push(
-      "Routing was selected as an alternative scenario; global downgrade, caching and batch savings were not stacked."
-    );
-  } else if (modelScenarioTotal >= baseline.totalMonthlyCost) {
-    savingsByLever.modelChange = 0;
-    savingsByLever.caching = 0;
-    savingsByLever.batch = 0;
-  } else {
-    savingsByLever.routing = 0;
-  }
-
-  const committed = calculateCommittedCapacityScenario(
-    preCapacityCost
-  );
-
-  savingsByLever.committedCapacity = committed.savings;
-
-  assumptions.push(committed.assumption);
-
-  const optimizedMonthlySpend = committed.optimizedCost;
-  const monthlySavings =
-    baseline.totalMonthlyCost - optimizedMonthlySpend;
-
-  const savingsPercentage =
-    baseline.totalMonthlyCost > 0
-      ? (monthlySavings / baseline.totalMonthlyCost) * 100
-      : 0;
-
-  if (baseline.totalMonthlyCost === 0) {
-    assumptions.push("No bill to optimize: current monthly spend is zero.");
-  }
-
-  const operationalSavings =
-  savingsByLever.modelChange +
-  savingsByLever.caching +
-  savingsByLever.batch +
-  savingsByLever.routing;
-
-let productGuidance: string;
-
-if (monthlySavings > 1000) {
-  productGuidance =
-    "Estimated savings exceed $1,000/month. Meterline may help capture additional savings.";
-} else if (operationalSavings < 50) {
-  productGuidance =
-    "Estimated operational savings are below $50/month or the workload is already efficient. Tell me when prices drop for my stack.";
-} else {
-  productGuidance =
-    "Optimization opportunities identified. Validate the estimated savings before implementation.";
 }
 
-  return {
-    status:
-      baseline.totalMonthlyCost === 0
-        ? "no_bill_to_optimize"
-        : "optimized",
-    currency: "USD",
-    currentMonthlySpend: baseline.totalMonthlyCost,
-    optimizedMonthlySpend,
-    monthlySavings,
-    savingsPercentage,
-    annualSavings: monthlySavings * 12,
-    selectedScenario: routingChosen
-      ? "routing"
-      : "model-change-caching-batch",
-    catalogVersion: catalog.version,
-    pricingCheckedAt: catalog.checkedAt,
-    workloads: workloadResults,
-    savingsByLever,
-    assumptions,
-    unsupportedOptimizations,
-    productGuidance,
-  };
+export function getEligibleModelsForTask(
+  workload: WorkloadLine,
+  catalog: ValidatedModelCatalog
+) {
+  // The catalog has no task-specific benchmark data.
+  // This function enforces quality tier only.
+  return getEligibleModels(workload, catalog);
+}
+
+export function meetsQualityRequirement(
+  tier: string,
+  requirement: QualityRequirement
+): boolean {
+  return eligibleTiers[requirement].includes(tier);
+}
+
+export function getQualityPolicyDescription(
+  requirement: QualityRequirement
+): string {
+  return `Required tier: ${eligibleTiers[requirement].join(" or ")}. This is a catalog-tier proxy, not a task-specific benchmark guarantee.`;
 }
 
 ------------------------------------------------------------
@@ -568,33 +361,29 @@ export function calculateRoutingScenario(
       optimizedCost: 0,
       savings: 0,
       easyShare: EASY_REQUEST_SHARE,
-      reason: "This task is not enabled for the illustrative routing scenario.",
+      reason:
+        "This task is not enabled for the illustrative routing scenario.",
     };
   }
 
-  const smallModels = getEligibleModels(
-    {
-      ...workload,
-      qualityRequirement: "cheapest_that_works",
-    },
-    catalog
-  ).filter(
-    (m) => m.tier === "small" && m.id !== current.id
-  );
-
-  if (smallModels.length === 0) {
-    return {
-      supported: false,
-      optimizedCost: 0,
-      savings: 0,
-      easyShare: EASY_REQUEST_SHARE,
-      reason: "No eligible small model is available.",
-    };
-  }
+  // IMPORTANT: Preserve the user's original quality requirement.
+  // Never replace it with "cheapest_that_works".
+  const eligibleModels = getEligibleModels(workload, catalog);
 
   const tokens = calculateTokenVolumes(workload);
 
-  const easyModel = smallModels
+  const currentCost = calculateCost(
+    tokens,
+    current.pricing.inputPricePerMillion,
+    current.pricing.outputPricePerMillion
+  ).totalCost;
+
+  const smallModels = eligibleModels
+    .filter(
+      (model) =>
+        model.tier === "small" &&
+        model.id !== current.id
+    )
     .map((model) => ({
       model,
       cost: calculateCost(
@@ -603,43 +392,149 @@ export function calculateRoutingScenario(
         model.pricing.outputPricePerMillion
       ).totalCost,
     }))
-    .sort((a, b) => a.cost - b.cost)[0].model;
+    .filter((option) => option.cost < currentCost)
+    .sort((a, b) => a.cost - b.cost);
 
-  const currentCost = calculateCost(
-    tokens,
-    current.pricing.inputPricePerMillion,
-    current.pricing.outputPricePerMillion
-  ).totalCost;
+  if (smallModels.length === 0) {
+    return {
+      supported: false,
+      optimizedCost: 0,
+      savings: 0,
+      easyShare: EASY_REQUEST_SHARE,
+      reason:
+        "No cheaper small model satisfies this workload's quality requirement.",
+    };
+  }
+
+  const easyModel = smallModels[0].model;
+
+  const easyTokens = {
+    monthlyInputTokens:
+      tokens.monthlyInputTokens * EASY_REQUEST_SHARE,
+    monthlyOutputTokens:
+      tokens.monthlyOutputTokens * EASY_REQUEST_SHARE,
+    monthlyTotalTokens:
+      tokens.monthlyTotalTokens * EASY_REQUEST_SHARE,
+  };
+
+  const hardTokens = {
+    monthlyInputTokens:
+      tokens.monthlyInputTokens * (1 - EASY_REQUEST_SHARE),
+    monthlyOutputTokens:
+      tokens.monthlyOutputTokens * (1 - EASY_REQUEST_SHARE),
+    monthlyTotalTokens:
+      tokens.monthlyTotalTokens * (1 - EASY_REQUEST_SHARE),
+  };
 
   const easyCost = calculateCost(
-    {
-      monthlyInputTokens:
-        tokens.monthlyInputTokens * EASY_REQUEST_SHARE,
-      monthlyOutputTokens:
-        tokens.monthlyOutputTokens * EASY_REQUEST_SHARE,
-      monthlyTotalTokens:
-        tokens.monthlyTotalTokens * EASY_REQUEST_SHARE,
-    },
+    easyTokens,
     easyModel.pricing.inputPricePerMillion,
     easyModel.pricing.outputPricePerMillion
   ).totalCost;
 
-  const hardCost = currentCost * (1 - EASY_REQUEST_SHARE);
+  const hardCost = calculateCost(
+    hardTokens,
+    current.pricing.inputPricePerMillion,
+    current.pricing.outputPricePerMillion
+  ).totalCost;
 
   const optimizedCost = easyCost + hardCost;
+  const savings = currentCost - optimizedCost;
+
+  if (savings <= 0) {
+    return {
+      supported: false,
+      optimizedCost: 0,
+      savings: 0,
+      easyShare: EASY_REQUEST_SHARE,
+      reason: "Routing does not produce positive estimated savings.",
+    };
+  }
 
   return {
     supported: true,
     optimizedCost,
-    savings: Math.max(0, currentCost - optimizedCost),
+    savings,
     easyShare: EASY_REQUEST_SHARE,
     easyModelId: easyModel.id,
     hardShare: 1 - EASY_REQUEST_SHARE,
     assumptions: [
       "30% of requests are assumed to be easy.",
       "70% remain on the current model.",
+      "The original workload quality requirement is respected.",
       "Routing is an alternative to global model downgrade.",
       "Actual routing requires request classification and quality validation.",
     ],
   };
 }
+
+------------------------------------------------------------
+workloads.ts:-
+
+import type { WorkloadLine } from "../../../workload-schema";
+
+export const sampleWorkloads: WorkloadLine[] = [
+  {
+    id: "low-cost",
+    providerId: "openai",
+    modelId: "gpt-4.1-nano",
+    monthlyRequests: 100,
+    averageInputTokens: 200,
+    averageOutputTokens: 100,
+    taskType: "classification_extraction",
+    qualityRequirement: "cheapest_that_works",
+    repeatedPrefixPercent: 0,
+    batchEligiblePercent: 0,
+  },
+  {
+    id: "frontier-only",
+    providerId: "openai",
+    modelId: "gpt-4.1",
+    monthlyRequests: 10000,
+    averageInputTokens: 2000,
+    averageOutputTokens: 1000,
+    taskType: "agentic_multi_step",
+    qualityRequirement: "frontier",
+    repeatedPrefixPercent: 0,
+    batchEligiblePercent: 0,
+  },
+  {
+    id: "cache-friendly",
+    providerId: "openai",
+    modelId: "gpt-4.1",
+    monthlyRequests: 50000,
+    averageInputTokens: 4000,
+    averageOutputTokens: 500,
+    taskType: "rag_qa",
+    qualityRequirement: "good_enough",
+    repeatedPrefixPercent: 60,
+    batchEligiblePercent: 0,
+  },
+  {
+    id: "batch-friendly",
+    providerId: "openai",
+    modelId: "gpt-4.1",
+    monthlyRequests: 20000,
+    averageInputTokens: 1000,
+    averageOutputTokens: 2000,
+    taskType: "summarization",
+    qualityRequirement: "good_enough",
+    repeatedPrefixPercent: 0,
+    batchEligiblePercent: 80,
+  },
+  {
+    id: "multi-line",
+    providerId: "openai",
+    modelId: "gpt-4.1",
+    monthlyRequests: 5000,
+    averageInputTokens: 1500,
+    averageOutputTokens: 800,
+    taskType: "chat",
+    qualityRequirement: "good_enough",
+    repeatedPrefixPercent: 30,
+    batchEligiblePercent: 20,
+  },
+];
+
+------------------------------------------------------------
+[END]
