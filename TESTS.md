@@ -76,3 +76,13 @@ They must not be interpreted as current provider prices.
 - Missing fields require user attention.
 - Manual entry works without Gemini.
 - Extraction never automatically triggers calculation.
+
+### Extraction-to-form mapping
+
+- Recognized provider and model mapping.
+- Provider inference from a recognized model.
+- Unknown model handling.
+- Provider/model mismatch handling.
+- Safe defaults for missing extracted values.
+- Inferred and missing field metadata.
+- Extracted and fallback workload labels.

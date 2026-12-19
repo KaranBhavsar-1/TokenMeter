@@ -19,10 +19,10 @@ const unpublished = (notes: string): PriceAvailability => ({
   notes,
 });
 
-const unsupported = (notes: string): PriceAvailability => ({
-  status: "unsupported",
-  notes,
-});
+// const unsupported = (notes: string): PriceAvailability => ({
+//   status: "unsupported",
+//   notes,
+// });
 
 const batch50 = (input: number, output: number): BatchPricing => ({
   status: "supported",

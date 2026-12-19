@@ -382,7 +382,8 @@ export default function Home() {
               FAQs
             </p>
             <h2 className="mt-4 text-3xl font-bold sm:text-4xl">
-              Questions? We've got answers.
+              {/* Questions? We've got answers. */}
+              Questions? We&apos;ve got answers.
             </h2>
           </div>
 

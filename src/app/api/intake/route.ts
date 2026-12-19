@@ -1,19 +1,40 @@
+
 import { NextRequest, NextResponse } from "next/server";
 
 import { intakeRequestSchema } from "@/lib/intake/request-schema";
 import { runIntake } from "@/lib/intake/service";
 import { checkIntakeRateLimit } from "@/lib/intake/rate-limit";
-import { canUseGemini } from "@/lib/intake/usage-guard";
+
+import {
+  reserveGeminiBudget,
+  settleGeminiReservation,
+  releaseGeminiReservation,
+} from "@/lib/intake/usage-guard";
 
 // export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  let reservation:
+    | Awaited<ReturnType<typeof reserveGeminiBudget>>
+    | null = null;
+
   try {
     // 1. Validate request body.
-    const body: unknown = await request.json();
+    let body: unknown;
 
-    const validation =
-      intakeRequestSchema.safeParse(body);
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Request body must contain valid JSON.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const validation = intakeRequestSchema.safeParse(body);
 
     if (!validation.success) {
       return NextResponse.json(
@@ -27,7 +48,6 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Identify the request IP.
-    // Trust forwarded headers only from your hosting proxy.
     const forwardedFor =
       request.headers.get("x-forwarded-for");
 
@@ -71,10 +91,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Check daily budget.
-    const budgetAvailable = await canUseGemini();
+    // 4. Reserve daily budget atomically BEFORE Gemini.
+    reservation = await reserveGeminiBudget();
 
-    if (!budgetAvailable) {
+    if (!reservation) {
       return NextResponse.json(
         {
           success: false,
@@ -91,12 +111,44 @@ export async function POST(request: NextRequest) {
     );
 
     if (!result.success) {
+      // No API call was made when Gemini is not configured.
+      // For timeouts and other failures, retain the reservation
+      // because server-side processing may still have occurred.
+      if (result.status === "unavailable") {
+        await releaseGeminiReservation(reservation);
+      }
+
       return NextResponse.json(result, {
         status: 503,
       });
     }
 
-    // 6. Return reviewable draft.
+    // 6. Settle using actual usage metadata.
+    const { promptTokens, candidateTokens, thoughtsTokens } =
+      result.usage;
+
+    if (
+      promptTokens !== null &&
+      candidateTokens !== null
+    ) {
+      // Gemini thinking tokens are billed at the output rate.
+      // They are counted separately from candidate tokens.
+      const outputTokens =
+        candidateTokens + (thoughtsTokens ?? 0);
+
+      await settleGeminiReservation(
+        reservation,
+        promptTokens,
+        outputTokens
+      );
+
+      reservation = null;
+    }
+
+    // If usage metadata is missing, keep the reservation
+    // temporarily rather than recording an invented cost.
+
+    // 7. Return reviewable draft.
     const workloads = result.data.workloads.map(
       (workload) => {
         const fields = workload as Record<
@@ -126,9 +178,7 @@ export async function POST(request: NextRequest) {
         workloads,
       },
     });
-
   } catch (error) {
-    // Never log the user's complete description.
     console.error(
       "Intake API failure:",
       error instanceof Error ? error.message : "Unknown error"

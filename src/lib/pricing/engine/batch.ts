@@ -13,8 +13,8 @@ export function calculateBatchScenario(
   const eligibleInput = tokens.monthlyInputTokens * percentage;
   const eligibleOutput = tokens.monthlyOutputTokens * percentage;
 
-  const normalInput = tokens.monthlyInputTokens - eligibleInput;
-  const normalOutput = tokens.monthlyOutputTokens - eligibleOutput;
+  // const normalInput = tokens.monthlyInputTokens - eligibleInput;
+  // const normalOutput = tokens.monthlyOutputTokens - eligibleOutput;
 
   const pricing = model.pricing;
   const batch = pricing.batch;

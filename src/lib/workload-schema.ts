@@ -1,8 +1,5 @@
-
 import { z } from "zod";
 import { isValidProviderModel } from "./models";
-
-
 
 export const taskTypes = [
   "chat",
@@ -22,9 +19,7 @@ export const qualityRequirements = [
 export const workloadLineSchema = z
   .object({
     id: z.string().min(1, "Workload ID is required"),
-
     providerId: z.string().min(1, "Select a provider"),
-
     modelId: z.string().min(1, "Select a model"),
 
     monthlyRequests: z
@@ -86,9 +81,7 @@ export const workloadLinesSchema = z
 
 export type WorkloadLine = z.infer<typeof workloadLineSchema>;
 export type TaskType = (typeof taskTypes)[number];
-export type QualityRequirement =
-  (typeof qualityRequirements)[number];
-
+export type QualityRequirement = (typeof qualityRequirements)[number];
 
 export const workloadFormSchema = z.object({
   workloads: workloadLinesSchema,

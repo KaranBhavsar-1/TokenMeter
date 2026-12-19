@@ -4,45 +4,66 @@ import { z } from "zod";
 const inferredNumber = z.object({
   value: z.number().finite().nullable(),
   inferred: z.boolean(),
-});
+}).strict();
 
 const inferredString = z.object({
-  value: z.string().nullable(),
+  value: z.string().trim().min(1).nullable(),
   inferred: z.boolean(),
-});
+}).strict();
+
+const inferredTaskType = z.object({
+  value: z.enum([
+    "chat",
+    "classification_extraction",
+    "summarization",
+    "code_generation",
+    "rag_qa",
+    "agentic_multi_step",
+  ]).nullable(),
+  inferred: z.boolean(),
+}).strict();
+
+const inferredQuality = z.object({
+  value: z.enum([
+    "frontier",
+    "good_enough",
+    "cheapest_that_works",
+  ]).nullable(),
+  inferred: z.boolean(),
+}).strict();
 
 export const extractedWorkloadSchema = z.object({
   name: inferredString,
   providerName: inferredString,
   modelName: inferredString,
 
-  monthlyRequests: inferredNumber,
-  averageInputTokens: inferredNumber,
-  averageOutputTokens: inferredNumber,
+  monthlyRequests: inferredNumber
+    .extend({
+      value: z.number().finite().int().min(1).max(100_000_000).nullable(),
+    }),
 
-  taskType: z.object({
-    value: z.enum([
-      "chat",
-      "classification_extraction",
-      "summarization",
-      "code_generation",
-      "rag_qa",
-      "agentic_multi_step",
-    ]).nullable(),
-    inferred: z.boolean(),
-  }),
+  averageInputTokens: inferredNumber
+    .extend({
+      value: z.number().finite().min(0).max(10_000_000).nullable(),
+    }),
 
-  qualityRequirement: z.object({
-    value: z.enum([
-      "frontier",
-      "good_enough",
-      "cheapest_that_works",
-    ]).nullable(),
-    inferred: z.boolean(),
-  }),
+  averageOutputTokens: inferredNumber
+    .extend({
+      value: z.number().finite().min(0).max(10_000_000).nullable(),
+    }),
 
-  repeatedPrefixPercent: inferredNumber,
-  batchEligiblePercent: inferredNumber,
+  taskType: inferredTaskType,
+  qualityRequirement: inferredQuality,
+
+  repeatedPrefixPercent: inferredNumber
+    .extend({
+      value: z.number().finite().min(0).max(100).nullable(),
+    }),
+
+  batchEligiblePercent: inferredNumber
+    .extend({
+      value: z.number().finite().min(0).max(100).nullable(),
+    }),
 }).strict();
 
 export const extractionResponseSchema = z.object({

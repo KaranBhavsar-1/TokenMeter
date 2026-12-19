@@ -26,7 +26,7 @@ const geminiWorkloadSchema = z.object({
 }).strict();
 
 const geminiResponseSchema = z.object({
-  workloads: z.array(geminiWorkloadSchema),
+  workloads: z.array(geminiWorkloadSchema).min(1).max(10),
 }).strict();
 
 const responseJsonSchema = z.toJSONSchema(
@@ -39,9 +39,30 @@ const model = process.env.GEMINI_MODEL;
 
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
+export type GeminiUsage = {
+  promptTokens: number | null;
+  candidateTokens: number | null;
+  thoughtsTokens: number | null;
+  totalTokens: number | null;
+};
+
+export type GeminiExtractionResult = {
+  data: ExtractionResponse;
+  usage: GeminiUsage;
+};
+
+function readTokenCount(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0
+    ? value
+    : null;
+}
+
 export async function extractWorkloads(
-  description: string
-): Promise<ExtractionResponse> {
+  description: string,
+  signal?: AbortSignal
+): Promise<GeminiExtractionResult> {
   if (!ai || !model) {
     throw new Error("GEMINI_UNAVAILABLE");
   }
@@ -64,6 +85,7 @@ ${description}
       responseJsonSchema,
       temperature: 0,
       maxOutputTokens: 1500,
+      abortSignal: signal,
     },
   });
 
@@ -71,10 +93,6 @@ ${description}
 
   if (!responseText) {
     throw new Error("EMPTY_GEMINI_RESPONSE");
-  }
-
-  if (process.env.NODE_ENV === "development") {
-    console.log("Gemini raw response:", responseText);
   }
 
   let parsed: unknown;
@@ -99,10 +117,27 @@ ${description}
     throw new Error("INVALID_GEMINI_SCHEMA");
   }
 
+  const allowedInferredFields = new Set([
+    "name",
+    "providerName",
+    "modelName",
+    "monthlyRequests",
+    "averageInputTokens",
+    "averageOutputTokens",
+    "taskType",
+    "qualityRequirement",
+    "repeatedPrefixPercent",
+    "batchEligiblePercent",
+  ]);
+
   // Convert the simplified response into our application format.
   const normalized = {
     workloads: geminiValidation.data.workloads.map((workload) => {
-      const inferred = new Set(workload.inferredFields ?? []);
+      const inferred = new Set(
+        (workload.inferredFields ?? []).filter(
+          (field) => allowedInferredFields.has(field)
+        )
+      );
 
       return {
         name: {
@@ -163,5 +198,15 @@ ${description}
     throw new Error("INVALID_EXTRACTION_SCHEMA");
   }
 
-  return validated.data;
+  const metadata = response.usageMetadata;
+
+  return {
+    data: validated.data,
+    usage: {
+      promptTokens: readTokenCount(metadata?.promptTokenCount),
+      candidateTokens: readTokenCount(metadata?.candidatesTokenCount),
+      thoughtsTokens: readTokenCount(metadata?.thoughtsTokenCount),
+      totalTokens: readTokenCount(metadata?.totalTokenCount),
+    },
+  };
 }
