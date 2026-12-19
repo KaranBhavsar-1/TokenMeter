@@ -124,3 +124,91 @@ The manual workflow does not require Gemini credentials.
 - Daily usage tracked in Redis.
 - Output validated independently with Zod.
 - Sensitive descriptions are not logged.
+
+
+@'
+
+## Phase 6: Results dashboard
+
+### Optimization API
+
+The manual workload form submits validated workload lines to:
+
+`POST /api/optimize`
+
+The API validates the request using the workload schema and invokes the deterministic optimization engine with the validated pricing catalog.
+
+The response contains the optimization result, including:
+
+- Current and optimized monthly spend.
+- Monthly and annual estimated savings.
+- Savings percentage.
+- Selected optimization scenario.
+- Per-workload recommendations.
+- Top model alternatives.
+- Savings attributed to optimization levers.
+- Pricing metadata and assumptions.
+- Unsupported optimizations.
+
+### Results flow
+
+1. User submits workloads from the analysis form.
+2. The form sends the workloads to `/api/optimize`.
+3. The server validates and calculates the result.
+4. The client stores the result and original workloads in session storage.
+5. The client navigates to `/results`.
+6. The results dashboard reads the stored data and displays the report.
+
+Session storage key:
+
+`meterline-optimization-result`
+
+The result is scoped to the browser tab session and is not a persistent database record.
+
+### Dashboard components
+
+The results dashboard displays:
+
+- Current monthly spend.
+- Optimized monthly spend.
+- Monthly savings and savings percentage.
+- Projected annual savings.
+- Per-workload model recommendations.
+- Alternative model options.
+- Savings breakdown chart.
+- Pricing metadata, assumptions, and limitations.
+- Savings-based recommendation messaging.
+
+### Savings chart
+
+The chart displays four optimization levers:
+
+- Model changes.
+- Caching.
+- Batch.
+- Routing.
+
+Committed capacity is deliberately excluded because it is a separate hypothetical scenario and is not part of the selected savings breakdown.
+
+Zero-value categories remain visible. The chart is informational and does not independently calculate optimization savings.
+
+### Client-side result handling
+
+The dashboard handles:
+
+- Loading state.
+- Missing session results.
+- Invalid stored result structure.
+- JSON parsing failures.
+- Empty or unavailable result states.
+
+The dashboard does not treat session storage as a trusted source of financial calculations. Cost calculations are performed by the server-side optimization engine.
+
+### Limitations
+
+- Results are temporary browser-session data.
+- Refreshing or opening the results route in a different session may result in unavailable results.
+- No persistent user accounts or saved optimization history are implemented.
+- Savings are estimates and require production validation.
+- The dashboard does not configure automated provider price alerts.
+'@ | Add-Content ARCHITECTURE.md -Encoding utf8

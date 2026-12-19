@@ -1,6 +1,8 @@
 "use client";
 
 // import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { OptimizerResult } from "@/lib/pricing/engine/optimizer";
 import {
   startTransition,
   useEffect,
@@ -51,6 +53,15 @@ type Draft = {
   metadata?: Record<string, WorkloadMeta>;
 };
 
+type OptimizeResponse =
+  | {
+      success: true;
+      data: OptimizerResult;
+    }
+  | {
+      success: false;
+      message?: string;
+    };
 
 type IntakeResponse =
   | {
@@ -68,7 +79,8 @@ type IntakeResponse =
 const createDefaultWorkload = (): WorkloadLine => ({
   id: "workload-1",
   providerId: "openai",
-  modelId: "gpt-4.1-mini",
+  // modelId: "gpt-4.1-mini",
+  modelId: "openai-gpt-6-2-sol",
   monthlyRequests: 100000,
   averageInputTokens: 1000,
   averageOutputTokens: 300,
@@ -156,6 +168,8 @@ function isValidMetadata(
 }
 
 export default function WorkloadForm() {
+  const router = useRouter();
+  const [calculating, setCalculating] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [status, setStatus] = useState("");
   const [validatedCount, setValidatedCount] = useState<number | null>(null);
@@ -396,28 +410,69 @@ useEffect(() => {
     }
   }
 
-  function onSubmit(data: { workloads: WorkloadLine[] }) {
-    const unresolved = data.workloads.flatMap((workload, index) => {
-      const missing = metadata[workload.id]?.missing ?? [];
+async function onSubmit(data: { workloads: WorkloadLine[] }) {
+  const unresolved = data.workloads.flatMap((workload, index) => {
+    const missing = metadata[workload.id]?.missing ?? [];
 
-      return missing.map(
-        (field) => `Workload ${index + 1}: ${field}`
-      );
+    return missing.map(
+      (field) => `Workload ${index + 1}: ${field}`
+    );
+  });
+
+  if (unresolved.length > 0) {
+    setValidatedCount(null);
+    setStatus(
+      `Please complete the highlighted fields before continuing: ${unresolved.join(", ")}.`
+    );
+    return;
+  }
+
+  setCalculating(true);
+  setValidatedCount(null);
+  setStatus("Calculating your workload costs and optimization opportunities...");
+
+  try {
+    const response = await fetch("/api/optimize", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        workloads: data.workloads,
+      }),
     });
 
-    if (unresolved.length > 0) {
-      setValidatedCount(null);
+    const result = (await response.json()) as OptimizeResponse;
+
+    if (!response.ok || !result.success) {
       setStatus(
-        `Please complete the highlighted fields before continuing: ${unresolved.join(", ")}.`
+        result.success
+          ? "Optimization failed. Please review your workloads and try again."
+          : result.message ?? "Optimization failed. Please try again."
       );
       return;
     }
 
-    setValidatedCount(data.workloads.length);
-    setStatus(
-      "All workload entries are valid and ready for cost analysis. No calculation has been started."
+    sessionStorage.setItem(
+      "meterline-optimization-result",
+      JSON.stringify({
+        result: result.data,
+        workloads: data.workloads,
+      })
     );
+
+    setValidatedCount(data.workloads.length);
+    setStatus("Optimization complete. Opening your results...");
+
+    router.push("/results");
+  } catch {
+    setStatus(
+      "Could not complete the cost analysis. Please check your connection and try again."
+    );
+  } finally {
+    setCalculating(false);
   }
+}
 
   return (
     <main className="min-h-screen bg-[#080b14] px-4 py-12 text-white sm:px-6">
@@ -901,13 +956,14 @@ useEffect(() => {
               No provider account is connected.
             </p>
 
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-400 px-6 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300"
-            >
-              Continue
-              <ArrowRight size={18} />
-            </button>
+<button
+  type="submit"
+  disabled={calculating}
+  className="inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-400 px-6 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
+>
+  {calculating ? "Calculating..." : "Continue"}
+  {!calculating && <ArrowRight size={18} />}
+</button>
           </div>
         </form>
 

@@ -1,36 +1,101 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Getting Started
+@'
+# Meterline — LLM Cost Optimizer
 
-First, run the development server:
+Meterline is an LLM workload cost analysis and optimization application. It estimates current monthly AI spending, compares eligible models, and identifies potential savings from optimization strategies.
+
+## Features
+
+- Manual workload entry and validation.
+- Natural-language workload intake using Gemini.
+- Deterministic cost calculations using a static pricing catalog.
+- Model recommendations based on quality requirements.
+- Estimated savings from model changes, caching, batch processing, and routing.
+- Results dashboard with monthly and annual savings metrics.
+- Workload-level recommendations and alternative models.
+- Pricing metadata, assumptions, and unsupported optimization reporting.
+
+## Technology
+
+- Next.js 16
+- React 19
+- TypeScript
+- Tailwind CSS 4
+- Zod
+- Recharts
+- Vitest
+- Google Gemini API for natural-language intake
+- Redis for AI intake rate limiting and usage controls
+
+## Getting started
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Configure the environment variables required by the AI intake and Redis integrations in your local environment files.
+
+Start the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Application routes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Route | Purpose |
+|---|---|
+| `/` | Application landing page |
+| `/analyze` | Workload entry and analysis |
+| `/results` | Optimization results dashboard |
+| `/api/intake` | Natural-language workload extraction |
+| `/api/optimize` | Deterministic workload optimization |
 
-## Learn More
+## Testing
 
-To learn more about Next.js, take a look at the following resources:
+Run the complete test suite:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npx vitest run
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Run linting:
 
-## Deploy on Vercel
+```bash
+npx eslint .
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Run TypeScript validation:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npx tsc --noEmit
+```
+
+Build for production:
+
+```bash
+npm run build
+```
+
+See [TESTS.md](TESTS.md) for coverage and outstanding integration checks.
+
+## Important limitations
+
+- Cost and savings figures are estimates, not guaranteed savings.
+- Model quality tiers are eligibility proxies, not benchmark guarantees.
+- Pricing depends on the maintained static catalog.
+- Caching, batch, routing, and committed-capacity assumptions may not match actual provider billing.
+- The committed-capacity scenario is separate from the selected optimization result.
+- Gemini intake requires its configured API credentials and Redis-backed usage controls.
+- Actual provider billing and production workload performance must be validated independently.
+
+## Project documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system design and data flow.
+- [TESTS.md](TESTS.md) — test coverage and validation.
+- [BUILD_LOG.md](BUILD_LOG.md) — implementation history.
+'@ | Set-Content README.md -Encoding utf8

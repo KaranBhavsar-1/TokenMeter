@@ -86,3 +86,59 @@ They must not be interpreted as current provider prices.
 - Safe defaults for missing extracted values.
 - Inferred and missing field metadata.
 - Extracted and fallback workload labels.
+
+
+@'
+
+## Phase 5: Natural-language intake validation
+
+The intake test suite covers:
+
+- Request schema validation.
+- Structured extraction output validation.
+- Client mapping of extracted fields.
+- Provider and model mapping.
+- Unknown model handling.
+- Missing and inferred field handling.
+
+## Phase 6: Results dashboard utilities
+
+`src/lib/results/dashboard-utils.test.ts` covers:
+
+- All four savings chart categories are included.
+- Committed capacity is excluded from chart data.
+- Positive savings detection.
+- Zero-savings detection.
+- High-savings CTA classification.
+- Low-savings CTA classification.
+- No-bill CTA classification.
+- Standard CTA classification.
+
+## Current unit test inventory
+
+| Test file | Tests |
+|---|---:|
+| calculations.test.ts | 7 |
+| optimizations.test.ts | 14 |
+| pricing/schema.test.ts | 10 |
+| workload-schema.test.ts | 9 |
+| intake/request-schema.test.ts | 5 |
+| intake/output-schema.test.ts | 10 |
+| intake/client-mapping.test.ts | 8 |
+| results/dashboard-utils.test.ts | 8 |
+| **Total** | **71** |
+
+## Outstanding integration and manual checks
+
+The following are not established by the current unit test suite:
+
+- Actual Gemini extraction with configured credentials.
+- Redis-backed rate limiting and daily usage enforcement.
+- Gemini timeout and unavailable-service behavior.
+- Browser-level extracted-field editing and manual fallback.
+- Full browser workflow across different workloads.
+- Production provider pricing and billing verification.
+- Real-world model quality and performance validation.
+
+A successful production build and unit test run do not replace these operational checks.
+'@ | Add-Content TESTS.md -Encoding utf8

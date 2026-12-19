@@ -8,7 +8,7 @@ import {
 const validWorkload: WorkloadLine = {
   id: "test-workload-1",
   providerId: "openai",
-  modelId: "gpt-4.1-mini",
+  modelId: "openai-gpt-6-2-sol",
   monthlyRequests: 100000,
   averageInputTokens: 1000,
   averageOutputTokens: 300,
@@ -28,7 +28,7 @@ describe("Workload validation", () => {
       ...validWorkload,
       id: "test-workload-2",
       providerId: "google",
-      modelId: "gemini-2.5-flash",
+      modelId: "google-gemini-4-neon",
     };
 
     expect(
