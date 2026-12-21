@@ -125,9 +125,6 @@ The manual workflow does not require Gemini credentials.
 - Output validated independently with Zod.
 - Sensitive descriptions are not logged.
 
-
-@'
-
 ## Phase 6: Results dashboard
 
 ### Optimization API
@@ -208,7 +205,89 @@ The dashboard does not treat session storage as a trusted source of financial ca
 
 - Results are temporary browser-session data.
 - Refreshing or opening the results route in a different session may result in unavailable results.
-- No persistent user accounts or saved optimization history are implemented.
+- Persistent saved reports are supported, but user accounts and authenticated report history are not implemented.
 - Savings are estimates and require production validation.
 - The dashboard does not configure automated provider price alerts.
-'@ | Add-Content ARCHITECTURE.md -Encoding utf8
+
+## Phase 7: Report persistence, public sharing, and lead capture
+
+### Data storage
+
+Meterline uses Supabase PostgreSQL for persistent reports and lead records.
+
+- `reports` stores workload data, server-calculated results, pricing metadata, public identifiers, sharing status, and a hashed management token.
+- `leads` stores contact information separately and references its report through a foreign key with cascade deletion.
+- Row Level Security (RLS) is enabled on both tables.
+- No anonymous or authenticated client policies expose report or lead tables directly.
+- Database access uses the server-only Supabase secret key.
+
+### Report creation
+
+`POST /api/reports`
+
+1. The request body is limited to 64 KB using a streaming reader.
+2. The workload is validated using the shared Zod schema.
+3. The report-save endpoint applies a Redis-backed limit of 5 requests per hour.
+4. The server recalculates the optimization result rather than trusting client-submitted calculations.
+5. A cryptographically random public identifier and management token are generated.
+6. Only the SHA-256 hash of the management token is stored.
+7. The report is initially saved as private.
+
+The management token is returned to the client for the current session. It is not included in public report data.
+
+### Sharing controls
+
+`POST /api/reports/[publicId]/share`
+
+- Requires a valid bearer management token.
+- Limits request bodies to 1 KB.
+- Validates the token by comparing its SHA-256 hash with the stored hash using a constant-time comparison.
+- Applies the report-management rate limiter.
+- Allows the report owner to enable or disable public sharing.
+
+### Public report retrieval
+
+`GET /api/reports/[publicId]`
+
+- Applies a Redis-backed limit of 60 requests per hour.
+- Returns data only when the report exists and public sharing is enabled.
+- Uses an explicit field allowlist.
+- Never returns lead contact details or the management-token hash.
+- Returns the same unavailable response for private and nonexistent reports.
+
+The public report page is read-only and retrieves its data through this API.
+
+### Lead capture and email delivery
+
+`POST /api/reports/[publicId]/lead`
+
+- Accepts leads only for publicly shared reports.
+- Limits request bodies to 4 KB.
+- Validates email, optional company and role fields, monthly spend band, and mandatory consent using Zod.
+- Applies a Redis-backed limit of 3 submissions per hour.
+- Stores lead information separately from public report data.
+- Sends a transactional email through Resend containing the public report URL.
+
+A Resend delivery failure does not delete the saved report or lead. The API reports the email-delivery outcome separately from the database-save outcome.
+
+Consent is required for this transactional report email. It is not treated as marketing consent.
+
+### Request-body protection
+
+The shared request-body utility reads incoming bodies as streams and enforces byte limits even when a request does not provide a Content-Length header.
+
+It also rejects invalid Content-Length values and malformed UTF-8.
+
+### Rate limiting and environment security
+
+- Report creation and sharing: 5 requests per hour.
+- Public report retrieval: 60 requests per hour.
+- Lead submission: 3 requests per hour.
+- Development mode bypasses these rate limits.
+- Production mode fails closed if the Redis configuration is unavailable.
+
+Supabase secret credentials, Resend credentials, and Redis credentials are server-only environment variables. They must never be exposed through client-side code.
+
+### Public metadata
+
+Public report pages include social-sharing metadata and a generated Open

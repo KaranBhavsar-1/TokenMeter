@@ -21,6 +21,8 @@ import {
   hasPositiveSavings,
 } from "@/lib/results/dashboard-utils";
 
+import SaveReportButton from "@/components/save-report-button";
+
 type StoredOptimization = {
   result: OptimizerResult;
   workloads: WorkloadLine[];
@@ -393,7 +395,7 @@ const recommendedProviderName = recommendedModel
             </p>
           </>
         )}
-
+<SaveReportButton workloads={workloads} />
         <Link
           href="/analyze"
           className="mt-6 inline-flex rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300"

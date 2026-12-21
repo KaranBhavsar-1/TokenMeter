@@ -62,10 +62,6 @@ Implemented:
 
 Phase 4 deterministic cost and optimization engine completed.
 
-
-
-@'
-
 ## Phase 5: Gemini workload intake
 
 Implemented:
@@ -127,4 +123,79 @@ Known limitations:
 - Gemini and Redis operational verification remains separate from unit test validation.
 
 Phase 6 implementation and local validation completed.
-'@ | Add-Content BUILD_LOG.md -Encoding utf8
+
+## Phase 7: Report persistence, sharing, and lead capture
+
+### Objective
+
+Introduce persistent optimization reports, privacy-safe public sharing, lead capture, and transactional report emails.
+
+### Implementation
+
+**Database**
+- Created Supabase `reports` and `leads` tables.
+- Enabled Row Level Security on both tables.
+- Added management-token hash storage and validation constraint.
+- Separated lead contact information from public report data.
+
+**Report persistence**
+- Implemented `POST /api/reports`.
+- Added Zod validation and a 64 KB streaming request-body limit.
+- Recalculated optimization results server-side.
+- Generated cryptographically random public IDs and management tokens.
+- Stored only the SHA-256 management-token hash.
+- Saved reports as private by default.
+
+**Public sharing**
+- Implemented authenticated sharing controls.
+- Added public report retrieval with an explicit response-field allowlist.
+- Implemented a read-only public report page.
+- Added Open Graph image generation and social metadata.
+- Verified enabling and disabling sharing through separate browser sessions.
+
+**Lead capture and email**
+- Implemented validated lead submission with mandatory transactional consent.
+- Stored leads separately and linked them to reports.
+- Integrated Resend transactional email.
+- Preserved database records when email delivery fails.
+- Verified a successful test email delivery.
+
+**Security and abuse protection**
+- Added Redis-backed report, public retrieval, and lead rate limiters.
+- Added streaming request-body size enforcement.
+- Added validation for malformed UTF-8 and invalid Content-Length headers.
+- Kept Supabase, Resend, and Redis secrets server-side.
+
+### Local validation
+
+Latest automated test run:
+- Vitest: 77 tests passed across 9 files.
+- Request-body utility: 6 tests passed.
+
+Previously completed Phase 7 validation:
+- ESLint passed.
+- TypeScript validation passed.
+- Production build passed.
+- `git diff --check` passed.
+
+### Manual integration verification
+
+- Report saved successfully to Supabase.
+- Public sharing enabled and disabled successfully.
+- Public report access verified in another browser session.
+- Private report access correctly rejected.
+- Invalid email and missing consent correctly rejected.
+- Lead saved and linked to the correct report.
+- Consent timestamp recorded.
+- Resend test email delivered successfully.
+
+### Outstanding work
+
+- Explicitly test the Resend failure path.
+- Verify production Redis rate limiting and HTTP 429 responses.
+- Configure a verified production email sender domain.
+- Perform production deployment and end-to-end verification.
+- Establish data retention and deletion procedures.
+- Complete operational monitoring and provider billing verification.
+
+Phase 7 implementation and local integration testing substantially completed. Production operational verification remains outstanding.
