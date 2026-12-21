@@ -1,4 +1,4 @@
-
+﻿
 import {
   createHash,
   timingSafeEqual,
@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/security/client-ip";
 import { z } from "zod";
 
-import { checkReportRateLimit } from "@/lib/reports/rate-limit";
+import { checkShareRateLimit } from "@/lib/reports/share-rate-limit";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { readLimitedRequestBody } from "@/lib/reports/request-body";
 
@@ -58,7 +58,7 @@ export async function POST(
       );
     }
 
-    const rateLimit = await checkReportRateLimit(clientIp);
+    const rateLimit = await checkShareRateLimit(clientIp);
 
     if (!rateLimit.success) {
       return NextResponse.json(

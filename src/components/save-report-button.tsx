@@ -57,7 +57,6 @@ export default function SaveReportButton({
   const [monthlySpendBand, setMonthlySpendBand] = useState("");
   const [consent, setConsent] = useState(false);
   const [submittingLead, setSubmittingLead] = useState(false);
-  const [leadSubmitted, setLeadSubmitted] = useState(false);
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -165,7 +164,7 @@ export default function SaveReportButton({
       setMessage(
         payload.data.isPublic
           ? "Public sharing is enabled. Anyone with the link can view this report."
-          : "Public sharing is disabled. The report is private again."
+          : "Your report is now private. Anyone with a previously shared link can no longer access it."
       );
     } catch (shareError) {
       setError(
@@ -197,7 +196,7 @@ export default function SaveReportButton({
   async function handleLeadSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!savedReport?.isPublic || submittingLead || leadSubmitted) {
+    if (!savedReport?.isPublic || submittingLead) {
       return;
     }
 
@@ -230,8 +229,6 @@ export default function SaveReportButton({
           payload.message || "Unable to submit your details."
         );
       }
-
-      setLeadSubmitted(true);
 
       setMessage(
         payload.data.emailSent
@@ -346,12 +343,7 @@ export default function SaveReportButton({
 Enter your details and we&apos;ll send you a link to this shared report.
                 </p>
 
-                {leadSubmitted ? (
-                  <p className="mt-5 rounded-xl bg-emerald-400/10 p-4 text-sm text-emerald-400">
-                    Your submission has been received. Check the status message below for email delivery information.
-                  </p>
-                ) : (
-                  <form
+                <form
                     onSubmit={handleLeadSubmit}
                     className="mt-5 space-y-5"
                   >
@@ -466,8 +458,7 @@ Enter your details and we&apos;ll send you a link to this shared report.
                         ? "Submitting..."
                         : "Email me this report"}
                     </button>
-                  </form>
-                )}
+                </form>
               </div>
             </>
           )}
