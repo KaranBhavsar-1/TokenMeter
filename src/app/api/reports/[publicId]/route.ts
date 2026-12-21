@@ -3,7 +3,7 @@ import { getClientIp } from "@/lib/security/client-ip";
 import { z } from "zod";
 
 import { checkPublicReportRateLimit } from "@/lib/reports/public-rate-limit";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 const paramsSchema = z.object({
   publicId: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
@@ -51,7 +51,7 @@ export async function GET(
       );
     }
 
-    const { data: report, error } = await supabaseAdmin
+    const { data: report, error } = await getSupabaseAdmin()
       .from("reports")
       .select(
         "public_id, created_at, workload_data, calculation_result, pricing_catalog_version, pricing_checked_at"

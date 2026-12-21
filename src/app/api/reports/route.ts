@@ -7,7 +7,7 @@ import { readLimitedRequestBody } from "@/lib/reports/request-body";
 import { workloadLinesSchema } from "@/lib/workload-schema";
 import { validatedCatalog } from "@/lib/pricing/catalog";
 import { optimizeWorkloads } from "@/lib/pricing/engine/optimizer";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { checkReportRateLimit } from "@/lib/reports/rate-limit";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
@@ -91,13 +91,13 @@ export async function POST(request: NextRequest) {
       .update(manageToken)
       .digest("hex");
 
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await getSupabaseAdmin()
       .from("reports")
       .insert({
         public_id: publicId,
         manage_token_hash: manageTokenHash,
         workload_data: parsed.data.workloads,
-        calculation_result: result,
+        calculation_result: JSON.parse(JSON.stringify(result)),
         pricing_catalog_version: String(validatedCatalog.version),
         pricing_checked_at: validatedCatalog.checkedAt,
         is_public: false,

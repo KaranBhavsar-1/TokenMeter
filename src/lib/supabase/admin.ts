@@ -1,22 +1,29 @@
 ﻿import "server-only";
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+let supabaseAdmin: SupabaseClient<Database> | undefined;
 
-if (!supabaseUrl || !supabaseSecretKey) {
-  throw new Error("SUPABASE_SERVER_ENV_MISSING");
-}
+export function getSupabaseAdmin(): SupabaseClient<Database> {
+  if (supabaseAdmin) {
+    return supabaseAdmin;
+  }
 
-export const supabaseAdmin = createClient(
-  supabaseUrl,
-  supabaseSecretKey,
-  {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+
+  if (!supabaseUrl || !supabaseSecretKey) {
+    throw new Error("SUPABASE_SERVER_ENV_MISSING");
+  }
+
+  supabaseAdmin = createClient<Database>(supabaseUrl, supabaseSecretKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
-  },
-);
+  });
+
+  return supabaseAdmin;
+}

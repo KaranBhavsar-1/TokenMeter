@@ -2,7 +2,7 @@
 import "server-only";
 
 import { z } from "zod";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 const previewResultSchema = z.object({
   currentMonthlySpend: z.number(),
@@ -27,7 +27,7 @@ export async function getPublicReportPreview(
     return null;
   }
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await getSupabaseAdmin()
     .from("reports")
     .select("public_id, workload_data, calculation_result")
     .eq("public_id", publicId)

@@ -5,7 +5,7 @@ import { Resend } from "resend";
 import { z } from "zod";
 
 import { checkLeadRateLimit } from "@/lib/reports/lead-rate-limit";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { readLimitedRequestBody } from "@/lib/reports/request-body";
 
 const MAX_REQUEST_BYTES = 4 * 1024;
@@ -119,7 +119,7 @@ export async function POST(
       );
     }
 
-    const { data: report, error: reportError } = await supabaseAdmin
+    const { data: report, error: reportError } = await getSupabaseAdmin()
       .from("reports")
       .select("id, public_id")
       .eq("public_id", publicId)
@@ -142,7 +142,7 @@ export async function POST(
       );
     }
 
-    const { error: insertError } = await supabaseAdmin
+    const { error: insertError } = await getSupabaseAdmin()
       .from("leads")
       .insert({
         report_id: report.id,

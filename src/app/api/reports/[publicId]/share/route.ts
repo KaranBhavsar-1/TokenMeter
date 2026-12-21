@@ -8,7 +8,7 @@ import { getClientIp } from "@/lib/security/client-ip";
 import { z } from "zod";
 
 import { checkReportRateLimit } from "@/lib/reports/rate-limit";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { readLimitedRequestBody } from "@/lib/reports/request-body";
 
 const MAX_REQUEST_BYTES = 1024;
@@ -103,7 +103,7 @@ export async function POST(
       .update(tokenMatch[1])
       .digest("hex");
 
-    const { data: report, error: lookupError } = await supabaseAdmin
+    const { data: report, error: lookupError } = await getSupabaseAdmin()
       .from("reports")
       .select("id, manage_token_hash")
       .eq("public_id", publicId)
@@ -135,7 +135,7 @@ export async function POST(
     }
 
     const { data: updatedReport, error: updateError } =
-      await supabaseAdmin
+      await getSupabaseAdmin()
         .from("reports")
         .update({ is_public: parsed.data.isPublic })
         .eq("id", report.id)
