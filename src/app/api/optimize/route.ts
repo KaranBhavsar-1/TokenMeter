@@ -1,13 +1,39 @@
-
 import { NextRequest, NextResponse } from "next/server";
 
 import { workloadLinesSchema } from "@/lib/workload-schema";
 import { validatedCatalog } from "@/lib/pricing/catalog";
 import { optimizeWorkloads } from "@/lib/pricing/engine/optimizer";
+import { readLimitedRequestBody } from "@/lib/reports/request-body";
+
+const MAX_OPTIMIZE_BODY_BYTES = 64 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
-    const body: unknown = await request.json();
+    const limitedBody = await readLimitedRequestBody(
+      request,
+      MAX_OPTIMIZE_BODY_BYTES
+    );
+
+    if (!limitedBody.success) {
+      return NextResponse.json(
+        { success: false, message: limitedBody.message },
+        { status: limitedBody.status }
+      );
+    }
+
+    let body: unknown;
+
+    try {
+      body = JSON.parse(limitedBody.text);
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Request body must contain valid JSON.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (
       !body ||
@@ -41,12 +67,15 @@ export async function POST(request: NextRequest) {
       validatedCatalog
     );
 
-return NextResponse.json({
-  success: true,
-  data: result,
-});
+    return NextResponse.json({
+      success: true,
+      data: result,
+    });
   } catch (error) {
-    console.error("Optimization API error:", error);
+    console.error(
+      "Optimization API error:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
 
     return NextResponse.json(
       {

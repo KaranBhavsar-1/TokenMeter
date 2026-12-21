@@ -4,6 +4,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getClientIp } from "@/lib/security/client-ip";
 import { z } from "zod";
 
 import { checkReportRateLimit } from "@/lib/reports/rate-limit";
@@ -20,15 +21,7 @@ const shareSchema = z.object({
   isPublic: z.boolean(),
 }).strict();
 
-function getClientIp(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
 
-  return (
-    forwardedFor?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
 
 function unauthorized() {
   return NextResponse.json(
@@ -56,7 +49,16 @@ export async function POST(
       return unauthorized();
     }
 
-    const rateLimit = await checkReportRateLimit(getClientIp(request));
+    const clientIp = getClientIp(request.headers);
+
+    if (!clientIp) {
+      return NextResponse.json(
+        { success: false, message: "Unable to identify request." },
+        { status: 503 }
+      );
+    }
+
+    const rateLimit = await checkReportRateLimit(clientIp);
 
     if (!rateLimit.success) {
       return NextResponse.json(

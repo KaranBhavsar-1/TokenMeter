@@ -1,9 +1,10 @@
-
 import { NextRequest, NextResponse } from "next/server";
+import { getClientIp } from "@/lib/security/client-ip";
 
 import { intakeRequestSchema } from "@/lib/intake/request-schema";
 import { runIntake } from "@/lib/intake/service";
 import { checkIntakeRateLimit } from "@/lib/intake/rate-limit";
+import { readLimitedRequestBody } from "@/lib/reports/request-body";
 
 import {
   reserveGeminiBudget,
@@ -11,7 +12,7 @@ import {
   releaseGeminiReservation,
 } from "@/lib/intake/usage-guard";
 
-// export const runtime = "nodejs";
+const MAX_INTAKE_BODY_BYTES = 8 * 1024;
 
 export async function POST(request: NextRequest) {
   let reservation:
@@ -19,11 +20,22 @@ export async function POST(request: NextRequest) {
     | null = null;
 
   try {
-    // 1. Validate request body.
+    const limitedBody = await readLimitedRequestBody(
+      request,
+      MAX_INTAKE_BODY_BYTES
+    );
+
+    if (!limitedBody.success) {
+      return NextResponse.json(
+        { success: false, message: limitedBody.message },
+        { status: limitedBody.status }
+      );
+    }
+
     let body: unknown;
 
     try {
-      body = await request.json();
+      body = JSON.parse(limitedBody.text);
     } catch {
       return NextResponse.json(
         {
@@ -47,26 +59,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Identify the request IP.
-    const forwardedFor =
-      request.headers.get("x-forwarded-for");
+    const clientIp = getClientIp(request.headers);
 
-    const ip =
-      forwardedFor?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip");
-
-    if (!ip) {
+    if (!clientIp) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Unable to identify request.",
-        },
-        { status: 400 }
+        { success: false, message: "Unable to identify request." },
+        { status: 503 }
       );
     }
 
-    // 3. Apply rate limit BEFORE Gemini.
-    const rateLimit = await checkIntakeRateLimit(ip);
+    const rateLimit = await checkIntakeRateLimit(clientIp);
 
     if (!rateLimit.success) {
       return NextResponse.json(
@@ -79,19 +81,13 @@ export async function POST(request: NextRequest) {
           status: 429,
           headers: {
             "Retry-After": String(
-              Math.max(
-                1,
-                Math.ceil(
-                  (rateLimit.reset - Date.now()) / 1000
-                )
-              )
+              Math.max(1, Math.ceil((rateLimit.reset - Date.now()) / 1000))
             ),
           },
         }
       );
     }
 
-    // 4. Reserve daily budget atomically BEFORE Gemini.
     reservation = await reserveGeminiBudget();
 
     if (!reservation) {
@@ -105,36 +101,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 5. Run extraction.
-    const result = await runIntake(
-      validation.data.description
-    );
+    const result = await runIntake(validation.data.description);
 
     if (!result.success) {
-      // No API call was made when Gemini is not configured.
-      // For timeouts and other failures, retain the reservation
-      // because server-side processing may still have occurred.
       if (result.status === "unavailable") {
         await releaseGeminiReservation(reservation);
       }
 
-      return NextResponse.json(result, {
-        status: 503,
-      });
+      return NextResponse.json(result, { status: 503 });
     }
 
-    // 6. Settle using actual usage metadata.
-    const { promptTokens, candidateTokens, thoughtsTokens } =
-      result.usage;
+    const { promptTokens, candidateTokens, thoughtsTokens } = result.usage;
 
-    if (
-      promptTokens !== null &&
-      candidateTokens !== null
-    ) {
-      // Gemini thinking tokens are billed at the output rate.
-      // They are counted separately from candidate tokens.
-      const outputTokens =
-        candidateTokens + (thoughtsTokens ?? 0);
+    if (promptTokens !== null && candidateTokens !== null) {
+      const outputTokens = candidateTokens + (thoughtsTokens ?? 0);
 
       await settleGeminiReservation(
         reservation,
@@ -145,38 +125,30 @@ export async function POST(request: NextRequest) {
       reservation = null;
     }
 
-    // If usage metadata is missing, keep the reservation
-    // temporarily rather than recording an invented cost.
+    const workloads = result.data.workloads.map((workload) => {
+      const fields = workload as Record<
+        string,
+        { value: unknown; inferred: boolean }
+      >;
 
-    // 7. Return reviewable draft.
-    const workloads = result.data.workloads.map(
-      (workload) => {
-        const fields = workload as Record<
-          string,
-          { value: unknown; inferred: boolean }
-        >;
+      const inferredFields = Object.entries(fields)
+        .filter(([, field]) => field.inferred)
+        .map(([name]) => name);
 
-        const inferredFields = Object.entries(fields)
-          .filter(([, field]) => field.inferred)
-          .map(([name]) => name);
+      const missingFields = Object.entries(fields)
+        .filter(([, field]) => field.value === null)
+        .map(([name]) => name);
 
-        const missingFields = Object.entries(fields)
-          .filter(([, field]) => field.value === null)
-          .map(([name]) => name);
-
-        return {
-          ...workload,
-          inferredFields,
-          missingFields,
-        };
-      }
-    );
+      return {
+        ...workload,
+        inferredFields,
+        missingFields,
+      };
+    });
 
     return NextResponse.json({
       success: true,
-      data: {
-        workloads,
-      },
+      data: { workloads },
     });
   } catch (error) {
     console.error(

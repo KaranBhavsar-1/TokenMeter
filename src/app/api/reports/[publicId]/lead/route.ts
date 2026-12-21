@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { getClientIp } from "@/lib/security/client-ip";
 import { Resend } from "resend";
 import { z } from "zod";
 
@@ -30,15 +31,7 @@ const leadSchema = z.object({
   consent: z.literal(true),
 }).strict();
 
-function getClientIp(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
 
-  return (
-    forwardedFor?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => {
@@ -69,7 +62,16 @@ export async function POST(
       );
     }
 
-    const rateLimit = await checkLeadRateLimit(getClientIp(request));
+    const clientIp = getClientIp(request.headers);
+
+    if (!clientIp) {
+      return NextResponse.json(
+        { success: false, message: "Unable to identify request." },
+        { status: 503 }
+      );
+    }
+
+    const rateLimit = await checkLeadRateLimit(clientIp);
 
     if (!rateLimit.success) {
       return NextResponse.json(

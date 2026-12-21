@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getClientIp } from "@/lib/security/client-ip";
 import { z } from "zod";
 
 import { checkPublicReportRateLimit } from "@/lib/reports/public-rate-limit";
@@ -8,15 +9,7 @@ const paramsSchema = z.object({
   publicId: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
 });
 
-function getClientIp(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
 
-  return (
-    forwardedFor?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
 
 function notFound() {
   return NextResponse.json(
@@ -37,9 +30,16 @@ export async function GET(
       return notFound();
     }
 
-    const rateLimit = await checkPublicReportRateLimit(
-      getClientIp(request)
-    );
+    const clientIp = getClientIp(request.headers);
+
+    if (!clientIp) {
+      return NextResponse.json(
+        { success: false, message: "Unable to identify request." },
+        { status: 503 }
+      );
+    }
+
+    const rateLimit = await checkPublicReportRateLimit(clientIp);
 
     if (!rateLimit.success) {
       return NextResponse.json(

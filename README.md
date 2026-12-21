@@ -178,3 +178,84 @@ For Resend testing, `onboarding@resend.dev` is restricted to permitted test reci
 ## Data retention
 
 Meterline's Phase 7 retention policy keeps saved reports for 90 days and lead information for 30 days. See [DATA_RETENTION.md](DATA_RETENTION.md) for the policy and [supabase/operations/retention_cleanup.sql](supabase/operations/retention_cleanup.sql) for the controlled manual cleanup procedure. Scheduled automatic cleanup is deferred until deployment.
+
+## Project overview
+
+Meterline is an LLM cost optimization estimator for developers, founders, and engineering teams that want to compare workload costs across supported model providers. It uses user-supplied workload information and a dated pricing catalog to calculate estimates. It does not connect to provider billing accounts.
+
+## Quick start
+
+Requirements: Node.js 22 and npm.
+
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+On Windows PowerShell, copy the example file with:
+
+```powershell
+Copy-Item .env.example .env.local
+```
+
+Fill in only the environment variables needed for the features you intend to run. Never commit `.env.local`.
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Server-side Gemini API key |
+| `GEMINI_MODEL` | Gemini model used for workload extraction |
+| `GEMINI_DAILY_BUDGET_USD` | Configured daily Gemini spend guard |
+| `GEMINI_INPUT_USD_PER_MILLION` | Input token price assumption for usage-cost estimation |
+| `GEMINI_OUTPUT_USD_PER_MILLION` | Output token price assumption for usage-cost estimation |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_SECRET_KEY` | Server-side Supabase secret key |
+| `RESEND_API_KEY` | Server-side Resend API key |
+| `RESEND_FROM_EMAIL` | Verified sender address configured in Resend |
+| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST URL |
+| `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST token |
+| `NEXT_PUBLIC_APP_URL` | Public application origin used for links and metadata |
+
+Do not add real credentials to documentation, screenshots, Git history, or client-side code. `.env.example` contains placeholders only.
+
+## Deployment
+
+The intended deployment platform is Vercel.
+
+1. Push the reviewed project to the public GitHub repository.
+2. Import the repository into Vercel.
+3. Configure the required environment variables in the Vercel project settings.
+4. Apply the Supabase schema and required operational SQL.
+5. Configure a verified Resend sender.
+6. Configure Upstash Redis.
+7. Deploy and verify the production site in a private/incognito browser session.
+8. Test manual analysis, optional AI intake, report saving, public sharing, lead submission, and email delivery.
+
+**Live deployment URL:** Pending production deployment and verification.
+
+## Screenshots and demo
+
+Add at least three genuine screenshots after verifying the running application:
+
+- Landing page and workload form.
+- Optimization results dashboard.
+- Saved/public report page.
+
+**Screenshots:** Pending capture from the actual application.
+**Demo video:** Pending recording and upload.
+
+Do not use mockups as evidence of completed application functionality.
+
+## Engineering trade-offs
+
+1. **Deterministic calculations over AI-generated arithmetic:** improves reproducibility and testability, but requires catalog maintenance.
+2. **Static pricing catalog:** keeps estimates predictable and avoids runtime pricing dependencies, but prices can become stale between updates.
+3. **Optional AI intake:** reduces manual typing, but introduces provider latency, cost, and extraction uncertainty. Manual entry remains available.
+4. **Public report sharing:** makes results easy to share, but requires explicit privacy boundaries and separate handling of lead contact data.
+5. **Conservative model tiers:** avoids claiming unsupported model equivalence, but does not provide task-specific benchmark recommendations.
+
+## Documentation
+
+See `ARCHITECTURE.md`, `BUILD_LOG.md`, `RETRO.md`, `TESTS.md`, `PRICING_SOURCES.md`, `MODEL_TIERS.md`, `PROMPTS.md`, `GTM.md`, `UNIT_ECONOMICS.md`, `CUSTOMER_CONVERSATIONS.md`, `LANDING_COPY.md`, and `METRICS.md` for technical design, testing, market assumptions, and product limitations.

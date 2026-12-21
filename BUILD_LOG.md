@@ -1,201 +1,112 @@
-
 # Meterline Build Log
 
-## Phase 4
+This log records implementation milestones using the available Git history and project verification records. Commit dates are evidence of repository activity, not proof of exact hours worked. Hours are not reconstructed retrospectively.
 
-### Step 1: Baseline calculator
+## Day 1 — 2026-12-16
 
-Implemented:
-- Monthly token calculations
-- Input/output cost calculations
-- Individual workload cost
-- Multi-workload baseline
-- Display-only currency rounding
+**Hours:** Not recorded.
 
-Validation:
-- TypeScript check passed
-- 7 calculation tests passed
+**Objective:** Establish the application foundation.
 
-### Step 2: Eligibility and downgrade
+**Work recorded:**
+- Created the initial Next.js application.
+- Established the starting repository and project structure.
 
-Implemented:
-- Quality tier filtering
-- Frontier protection
-- Top three eligible model options
+**Evidence:** Initial repository commit `dbb9c1f`.
 
-### Step 3: Optimization levers
+**Validation:** Initial project setup was committed. Later application checks are recorded under their respective implementation milestones.
 
-Implemented:
-- Prompt caching
-- Batch pricing
-- Routing scenario
-- Committed capacity assumption
+## Day 2 — 2026-12-17
 
-### Step 4: Orchestration
+**Hours:** Not recorded.
 
-Implemented:
-- Non-overlapping synchronous and batch segments
-- Alternative routing scenario
-- Single committed-capacity application
-- Detailed assumptions and unsupported optimization reporting
+**Objective:** Build the initial Meterline experience and workload input foundation.
 
-### Known limitations
+**Work recorded:**
+- Built the responsive landing page.
+- Implemented workload input and validation.
+- Added draft persistence.
+- Created the provider pricing catalog and schema.
+- Improved pricing catalog validation.
 
-- Quality tiers are not task-specific benchmarks.
-- Cache hit rate is an 80% scenario assumption.
-- Cache storage pricing is not estimated when its billing unit is unavailable.
-- Routing uses an illustrative 30% easy-request share.
-- Committed capacity is an assignment assumption, not a verified provider offer.
-- Fractional request shares represent expected volume.
+**Evidence:** Commits `8c572e3`, `bfd69de`, `3829f72`, and `a0e585f`.
 
-### Validation
+**Validation:** Pricing schema and workload form implementation were committed. Detailed test results are recorded in the project test documentation.
 
-### Final validation — 2026-12-18
+## Day 3 — 2026-12-18
 
-- Vitest: 55 tests passed across 6 test files.
-- TypeScript: `npx tsc --noEmit` passed.
-- Baseline calculation tests passed.
-- Optimization scenario tests passed.
-- Zero-spend and multiple-workload tests passed.
-- Caching and batch pricing regression tests passed.
-- Phase 5 request and extraction schema tests passed.
+**Hours:** Not recorded.
 
-Phase 4 deterministic cost and optimization engine completed.
+**Objective:** Implement deterministic cost calculations and optimization.
 
-## Phase 5: Gemini workload intake
+**Work recorded:**
+- Implemented baseline input/output token cost calculations.
+- Added model eligibility and quality-tier filtering.
+- Implemented optimization scenarios including caching, batch processing, routing, and committed capacity assumptions.
+- Added safeguards against overlapping optimization benefits and double-counting.
 
-Implemented:
+**Evidence:** Commits `c6f621e`, `616a8b3`, and `bf570e7`.
 
-- Natural-language workload extraction endpoint.
-- Structured output validation.
-- Client-side extraction-to-form mapping.
-- Provider and model recognition.
-- Editable manual workload workflow.
-- Redis-backed rate limiting and daily usage guard integration.
-- Manual analysis fallback.
+**Validation:** Phase 4 milestone recorded 55 passing tests across 6 test files, alongside successful TypeScript and production-build checks.
 
-Validation:
+## Day 4 — 2026-12-19
 
-- Request, extraction, and mapping tests passed.
-- Full unit test suite passed at the Phase 5 checkpoint.
-- TypeScript validation passed.
-- Production build passed.
+**Hours:** Not recorded.
 
-Outstanding operational verification:
+**Objective:** Add AI-assisted intake and the results experience.
 
-- Actual Gemini extraction using configured credentials.
-- Redis rate limiting and daily budget behavior.
-- Full browser workflow and manual fallback.
+**Work recorded:**
+- Implemented Gemini natural-language workload extraction.
+- Added structured response validation and extraction-to-form mapping.
+- Kept manual review and entry available.
+- Implemented the optimization results dashboard.
+- Added workload comparisons, savings metrics, alternatives, and visualization.
 
-## Phase 6: Results dashboard
+**Evidence:** Commits `f572e6a` and `b5c22b2`.
 
-Implemented:
+**Validation:** Phase 5 and Phase 6 implementation milestones were committed. Earlier phase-specific test counts are documented in the project history and should not be treated as the latest test results.
 
-- Deterministic optimization API at `/api/optimize`.
-- Manual form integration with the optimization API.
-- Session-based result transfer to `/results`.
-- Monthly and annual savings metrics.
-- Per-workload current and recommended model comparison.
-- Cross-provider recommendation display.
-- Top model alternatives.
-- Savings breakdown chart.
-- Assumptions, pricing metadata, and unsupported optimization reporting.
-- Savings-based CTA messaging.
-- Loading and unavailable-results states.
-- Responsive dashboard layout.
-- Dashboard utility functions and unit tests.
+## Day 5 — 2026-12-20
 
-Validation:
+**Hours:** 0 verified hours recorded.
 
-- Dashboard utility tests: 8 passed.
-- Full Vitest suite: 71 passed across 8 test files.
-- ESLint: passed.
-- TypeScript: passed.
-- Production build: passed.
-- `/results` route returned HTTP 200.
-- Browser chart visually verified with all four optimization categories.
+**Objective:** No implementation milestone is attributed to this date.
 
-Known limitations:
+**Work recorded:** No Git commit is present for this date in the available repository history. No specific implementation work is claimed in this log.
 
-- Results are stored in session storage, not persisted to a database.
-- Automated provider price alerts are not implemented.
-- Savings and model recommendations require real workload and production quality validation.
-- Gemini and Redis operational verification remains separate from unit test validation.
+**Evidence:** Repository history contains no commit dated 2026-12-20.
 
-Phase 6 implementation and local validation completed.
+**Validation:** No separate validation result is attributed to this date.
 
-## Phase 7: Report persistence, sharing, and lead capture
+## Day 6 — 2026-12-21
 
-### Objective
+**Hours:** Not recorded.
 
-Introduce persistent optimization reports, privacy-safe public sharing, lead capture, and transactional report emails.
+**Objective:** Complete report sharing, security hardening, and project documentation.
 
-### Implementation
+**Work recorded:**
+- Implemented report persistence, public sharing, and lead capture.
+- Added report privacy controls and transactional email integration.
+- Added request-size protections, security headers, and client-secret scanning.
+- Added automated CI and browser end-to-end test infrastructure.
+- Expanded project documentation covering architecture, pricing, model tiers, prompts, tests, GTM, and unit economics.
 
-**Database**
-- Created Supabase `reports` and `leads` tables.
-- Enabled Row Level Security on both tables.
-- Added management-token hash storage and validation constraint.
-- Separated lead contact information from public report data.
+**Evidence:** Phase 7 commit `7da40cc` and the Phase 8 working-tree changes and documentation updates.
 
-**Report persistence**
-- Implemented `POST /api/reports`.
-- Added Zod validation and a 64 KB streaming request-body limit.
-- Recalculated optimization results server-side.
-- Generated cryptographically random public IDs and management tokens.
-- Stored only the SHA-256 management-token hash.
-- Saved reports as private by default.
+**Validation:** Latest locally reported checks passed:
+- ESLint.
+- TypeScript (`npx tsc --noEmit`).
+- Vitest: 103 tests across 13 files.
+- Playwright: 4 end-to-end tests.
+- Production build.
+- Client secret scan: 30 files checked and 4 configured secret values checked.
+- `git diff --check` passed after documentation whitespace cleanup.
 
-**Public sharing**
-- Implemented authenticated sharing controls.
-- Added public report retrieval with an explicit response-field allowlist.
-- Implemented a read-only public report page.
-- Added Open Graph image generation and social metadata.
-- Verified enabling and disabling sharing through separate browser sessions.
+These are local results. They do not establish that remote GitHub Actions, production deployment, Lighthouse, or all production integrations have passed.
 
-**Lead capture and email**
-- Implemented validated lead submission with mandatory transactional consent.
-- Stored leads separately and linked them to reports.
-- Integrated Resend transactional email.
-- Preserved database records when email delivery fails.
-- Verified a successful test email delivery.
+## Build log limitations
 
-**Security and abuse protection**
-- Added Redis-backed report, public retrieval, and lead rate limiters.
-- Added streaming request-body size enforcement.
-- Added validation for malformed UTF-8 and invalid Content-Length headers.
-- Kept Supabase, Resend, and Redis secrets server-side.
-
-### Local validation
-
-Latest automated test run:
-- Vitest: 77 tests passed across 9 files.
-- Request-body utility: 6 tests passed.
-
-Previously completed Phase 7 validation:
-- ESLint passed.
-- TypeScript validation passed.
-- Production build passed.
-- `git diff --check` passed.
-
-### Manual integration verification
-
-- Report saved successfully to Supabase.
-- Public sharing enabled and disabled successfully.
-- Public report access verified in another browser session.
-- Private report access correctly rejected.
-- Invalid email and missing consent correctly rejected.
-- Lead saved and linked to the correct report.
-- Consent timestamp recorded.
-- Resend test email delivered successfully.
-
-### Outstanding work
-
-- Explicitly test the Resend failure path.
-- Verify production Redis rate limiting and HTTP 429 responses.
-- Configure a verified production email sender domain.
-- Perform production deployment and end-to-end verification.
-- Establish data retention and deletion procedures.
-- Complete operational monitoring and provider billing verification.
-
-Phase 7 implementation and local integration testing substantially completed. Production operational verification remains outstanding.
+- Hours are not available from Git commit metadata and have not been invented.
+- December 20 is recorded as zero verified hours because no work is attributed to that date in this log.
+- A commit does not prove that every related feature was manually tested.
+- Production verification remains a separate delivery requirement.

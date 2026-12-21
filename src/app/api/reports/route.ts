@@ -1,6 +1,7 @@
-﻿
+
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getClientIp } from "@/lib/security/client-ip";
 import { z } from "zod";
 import { readLimitedRequestBody } from "@/lib/reports/request-body";
 import { workloadLinesSchema } from "@/lib/workload-schema";
@@ -15,15 +16,7 @@ const saveReportSchema = z.object({
   workloads: workloadLinesSchema,
 }).strict();
 
-function getClientIp(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
 
-  return (
-    forwardedFor?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -63,7 +56,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rateLimit = await checkReportRateLimit(getClientIp(request));
+    const clientIp = getClientIp(request.headers);
+
+    if (!clientIp) {
+      return NextResponse.json(
+        { success: false, message: "Unable to identify request." },
+        { status: 503 }
+      );
+    }
+
+    const rateLimit = await checkReportRateLimit(clientIp);
 
     if (!rateLimit.success) {
       return NextResponse.json(

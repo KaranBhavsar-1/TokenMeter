@@ -105,13 +105,16 @@ function FieldError({ message }: { message?: string }) {
   );
 }
 
+
 function FieldLabel({
   children,
+  htmlFor,
   hint,
   inferred,
   missing,
 }: {
   children: ReactNode;
+  htmlFor: string;
   hint?: string;
   inferred?: boolean;
   missing?: boolean;
@@ -119,9 +122,12 @@ function FieldLabel({
   return (
     <div className="mb-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-slate-200">
+        <label
+          htmlFor={htmlFor}
+          className="text-sm font-medium text-slate-200"
+        >
           {children}
-        </span>
+        </label>
 
         {inferred && (
           <span className="rounded-full border border-violet-700 bg-violet-950/40 px-2 py-0.5 text-[10px] font-medium text-violet-300">
@@ -144,6 +150,7 @@ function FieldLabel({
     </div>
   );
 }
+
 
 
 function isValidMetadata(
@@ -294,6 +301,11 @@ useEffect(() => {
   }
 
   function addWorkload() {
+    if (fields.length >= 10) {
+      setStatus("You can add a maximum of 10 workloads.");
+      return;
+    }
+
     append({
       ...createDefaultWorkload(),
       id: crypto.randomUUID(),
@@ -508,7 +520,15 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
             </div>
           </div>
 
+          <label
+  htmlFor="workload-description"
+  className="mb-2 block text-sm font-medium text-slate-200"
+>
+  Describe your workload in plain English
+</label>
+
           <textarea
+            id="workload-description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             maxLength={3000}
@@ -516,6 +536,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
             placeholder="Example: We use GPT-4.1 mini for around 50,000 customer support requests each month. Each request uses about 1,000 input tokens and generates 300 output tokens."
             className={`${inputClass} resize-y`}
           />
+
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-slate-500">
@@ -621,6 +642,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                   <div className="grid gap-5 sm:grid-cols-2">
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-provider`}
                         inferred={isInferred("providerId")}
                         missing={isMissing("providerId")}
                       >
@@ -628,6 +650,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <select
+                      id={`workload-${index}-provider`}
                         className={selectClass}
                         {...register(`workloads.${index}.providerId`, {
                           onChange: (event) => {
@@ -681,6 +704,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-model`}
                         inferred={isInferred("modelId")}
                         missing={isMissing("modelId")}
                       >
@@ -688,6 +712,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <select
+                      id={`workload-${index}-model`}
                         className={selectClass}
                         {...register(`workloads.${index}.modelId`, {
                           onChange: () =>
@@ -714,6 +739,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-requests`}
                         hint="Total number of requests made in a typical month."
                         inferred={isInferred("monthlyRequests")}
                         missing={isMissing("monthlyRequests")}
@@ -722,6 +748,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <input
+                      id={`workload-${index}-requests`}
                         type="number"
                         min="1"
                         max="100000000"
@@ -739,6 +766,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-input-tokens`}
                         hint="Average number of input tokens sent per request."
                         inferred={isInferred("averageInputTokens")}
                         missing={isMissing("averageInputTokens")}
@@ -747,6 +775,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <input
+                      id={`workload-${index}-input-tokens`}
                         type="number"
                         min="0"
                         max="10000000"
@@ -772,6 +801,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-output-tokens`}
                         hint="Average number of tokens generated in each response."
                         inferred={isInferred("averageOutputTokens")}
                         missing={isMissing("averageOutputTokens")}
@@ -780,6 +810,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <input
+                      id={`workload-${index}-output-tokens`}
                         type="number"
                         min="0"
                         max="10000000"
@@ -805,6 +836,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-task-type`}
                         inferred={isInferred("taskType")}
                         missing={isMissing("taskType")}
                       >
@@ -812,6 +844,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <select
+                      id={`workload-${index}-task-type`}
                         className={selectClass}
                         {...register(`workloads.${index}.taskType`, {
                           onChange: () =>
@@ -835,6 +868,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-quality`}
                         inferred={isInferred("qualityRequirement")}
                         missing={isMissing("qualityRequirement")}
                       >
@@ -842,6 +876,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <select
+                      id={`workload-${index}-quality`}
                         className={selectClass}
                         {...register(
                           `workloads.${index}.qualityRequirement`,
@@ -872,6 +907,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-prefix`}
                         hint="Percentage of input tokens that repeat across requests."
                         inferred={isInferred("repeatedPrefixPercent")}
                         missing={isMissing("repeatedPrefixPercent")}
@@ -880,6 +916,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <input
+                      id={`workload-${index}-prefix`}
                         type="number"
                         min="0"
                         max="100"
@@ -905,6 +942,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
 
                     <div>
                       <FieldLabel
+                        htmlFor={`workload-${index}-batch`}
                         hint="Percentage of requests that can wait up to 24 hours for processing."
                         inferred={isInferred("batchEligiblePercent")}
                         missing={isMissing("batchEligiblePercent")}
@@ -913,6 +951,7 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
                       </FieldLabel>
 
                       <input
+                      id={`workload-${index}-batch`}
                         type="number"
                         min="0"
                         max="100"
@@ -944,10 +983,11 @@ async function onSubmit(data: { workloads: WorkloadLine[] }) {
           <button
             type="button"
             onClick={addWorkload}
+            disabled={fields.length >= 10}
             className="mt-6 inline-flex items-center gap-2 rounded-lg border border-dashed border-slate-600 px-4 py-3 text-sm font-medium text-cyan-300 hover:border-cyan-400 hover:bg-cyan-400/5"
           >
             <Plus size={18} />
-            Add another workload
+            {fields.length >= 10 ? "Maximum of 10 workloads reached" : "Add another workload"}
           </button>
 
           <div className="mt-8 flex flex-col gap-4 border-t border-slate-800 pt-6 sm:flex-row sm:items-center sm:justify-between">

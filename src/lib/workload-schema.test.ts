@@ -19,6 +19,23 @@ const validWorkload: WorkloadLine = {
 };
 
 describe("Workload validation", () => {
+    it("accepts exactly 10 valid workloads", () => {
+    const workloads = Array.from({ length: 10 }, (_, index) => ({
+      ...validWorkload,
+      id: `test-workload-${index + 1}`,
+    }));
+
+    expect(workloadLinesSchema.safeParse(workloads).success).toBe(true);
+  });
+
+  it("rejects more than 10 workloads", () => {
+    const workloads = Array.from({ length: 11 }, (_, index) => ({
+      ...validWorkload,
+      id: `test-workload-${index + 1}`,
+    }));
+
+    expect(workloadLinesSchema.safeParse(workloads).success).toBe(false);
+  });
   it("accepts a valid workload", () => {
     expect(workloadLinesSchema.safeParse([validWorkload]).success).toBe(true);
   });

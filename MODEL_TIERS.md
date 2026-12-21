@@ -1,36 +1,46 @@
+﻿# Model Quality Tiers
 
-# Model Quality Tiers
+## Purpose
 
-## Catalog tiers
+Meterline groups its current catalog into three broad tiers. These are catalog labels used by the deterministic eligibility policy. They are not benchmark rankings and do not prove that models within a tier are interchangeable.
 
-### Flagship
+## Catalog models
 
-Highest catalog quality tier.
+| Tier | Models |
+|---|---|
+| Flagship | GPT-6.3 Astra; Claude Opus 5.5; Gemini 4 Carbon; Mistral Large 4; DeepSeek V4 Pro; GLM-5.3 (Together AI) |
+| Mid | GPT-6.2 Sol; Claude Sonnet 5.5; Gemini 4 Neon; Mistral Small 4; Inkling 2 Small (Together AI) |
+| Small | GPT-6 Luna; Claude Haiku 5.5; Gemini 4 Hydrogen; Ministral 3 (3B); DeepSeek V4 Flash; Qwen3.8 Flash (Together AI) |
 
-Eligible for:
-- frontier
-- good_enough
-- cheapest_that_works
+**Catalog coverage:** 6 provider groups and 17 model entries.
 
-### Mid
+## How the tiers affect eligibility
 
-Intermediate catalog quality tier.
+| Tier | Eligible optimization strategies |
+|---|---|
+| Flagship | frontier, good_enough, cheapest_that_works |
+| Mid | good_enough, cheapest_that_works |
+| Small | cheapest_that_works |
 
-Eligible for:
-- good_enough
-- cheapest_that_works
+The eligibility rules are conservative filters. They do not establish that a lower tier will meet an application's quality, latency, safety, or reliability requirements.
 
-### Small
+## Task-specific evaluation policy
 
-Lowest catalog quality tier.
+The current catalog does not contain task-specific benchmark scores. Meterline therefore must not describe these tiers as measured quality levels for coding, RAG, classification, summarization, or agentic tasks.
 
-Eligible for:
-- cheapest_that_works
+Before switching a production workload, evaluate candidate models using representative examples from that workload. Compare:
 
-## Important limitation
+- Task success and answer quality.
+- Structured-output validity where applicable.
+- Hallucination and factual-error rates.
+- p50 and p95 latency.
+- Input/output token consumption.
+- Tool-use reliability, if relevant.
+- Safety and policy compliance.
+- Cost at the expected workload volume.
 
-The catalog does not contain task-specific benchmark scores.
+Use the application's quality requirement as an eligibility constraint, not as a substitute for evaluation.
 
-Tier eligibility is a conservative filtering policy, not proof that a model performs equally well on every task.
+## Limitations
 
-Before production model switching, evaluate representative workload samples.
+Provider model names, availability, capabilities, and prices can change. The catalog is a dated snapshot. A model's tier is not a provider endorsement, a benchmark result, or a guarantee of equivalent performance.

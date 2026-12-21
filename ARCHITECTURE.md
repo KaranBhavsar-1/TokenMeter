@@ -291,3 +291,89 @@ Supabase secret credentials, Resend credentials, and Redis credentials are serve
 ### Public metadata
 
 Public report pages include social-sharing metadata and a generated Open
+## System architecture overview
+
+```mermaid
+flowchart TD
+    U[User] --> W[Next.js workload form]
+    W -->|Optional natural-language intake| I[Gemini intake API]
+    I --> G[Gemini structured extraction]
+    G --> V[Strict schema validation]
+    V --> W
+    W --> O[Optimization API]
+    O --> E[Deterministic cost engine]
+    E --> D[Results dashboard]
+    D --> R[Report API]
+    R --> S[(Supabase)]
+    D --> P[Public report page]
+    P --> L[Lead capture API]
+    L --> S
+    L --> M[Resend email]
+    I --> RL[(Upstash Redis rate limit)]
+    O --> RL
+    R --> RL
+    L --> RL
+```
+
+This diagram describes the application flow at a component level. It does not imply that Gemini performs cost calculations or that the metrics specification is an implemented analytics system.
+
+## Input-to-report data flow
+
+1. A user enters workload fields manually or supplies a natural-language description.
+2. Optional Gemini intake extracts candidate workload fields into structured JSON.
+3. The response is validated against the extraction schema and mapped to known provider/model catalog entries. Missing or uncertain values remain reviewable.
+4. The user submits the workload to the optimization API.
+5. The deterministic engine evaluates workload costs and eligible optimization levers using the static pricing catalog.
+6. The dashboard displays the result and potential savings estimate.
+7. A user may save a report. Report data is persisted through the report API and Supabase.
+8. A public report page retrieves only the public report representation. Lead contact information is handled separately and is not exposed in public report metadata.
+9. Optional lead capture can trigger a transactional email through Resend.
+
+## Stack choices
+
+| Technology | Responsibility |
+|---|---|
+| Next.js and React | Application routes, pages, and interactive UI |
+| TypeScript | Shared application types and safer data handling |
+| Zod | Runtime validation of workload and AI extraction data |
+| Gemini API | Optional natural-language workload extraction |
+| Supabase | Persistent report and lead-related data |
+| Upstash Redis | Distributed rate limiting and usage guard support |
+| Resend | Transactional report email |
+| Vitest | Unit and component-level tests |
+| Playwright | Browser end-to-end tests |
+| GitHub Actions | Automated CI checks |
+
+The deterministic engine is kept separate from Gemini so that a generative model cannot directly determine the cost arithmetic.
+
+## LLM cost and latency boundaries
+
+Gemini is called only for optional intake. The configured model is supplied through `GEMINI_MODEL`; the API key is held server-side. The extraction request uses temperature 0, JSON response mode, a structured response schema, and `maxOutputTokens: 1500`.
+
+Usage metadata is read where the provider returns it. The application has configurable environment variables for a daily budget and input/output price assumptions:
+
+- `GEMINI_DAILY_BUDGET_USD`
+- `GEMINI_INPUT_USD_PER_MILLION`
+- `GEMINI_OUTPUT_USD_PER_MILLION`
+
+The configured budget guard is intended to bound aggregate intake spend. Actual spend depends on the configured model, provider pricing, prompt size, generated tokens, and request volume.
+
+There is no documented hard latency SLA in this repository. Network conditions, provider load, rate limits, and model response time affect intake latency. Manual entry remains the fallback when AI intake is unavailable.
+
+## Scaling considerations: 10,000 reports per day
+
+10,000 reports/day averages approximately 0.116 reports/second, but actual traffic may arrive in bursts. This is a planning target, not a tested capacity claim.
+
+Recommended steps before claiming this scale:
+
+1. Load-test report creation, public retrieval, lead submission, and optimization APIs with realistic payloads and burst patterns.
+2. Measure p50/p95/p99 latency, error rates, Redis operations, database query time, and email delivery outcomes.
+3. Add database indexes based on observed query patterns, and use pagination for administrative/report listing queries.
+4. Keep public report reads narrow: retrieve only fields required by the public page and never join or expose private lead details.
+5. Use Redis-backed distributed rate limits and review limits per route and per IP under burst load.
+6. Keep email delivery resilient to provider delays; use a durable queue if delivery volume or retry requirements outgrow synchronous handling.
+7. Monitor Supabase connection and query limits, Redis availability, serverless concurrency, provider quotas, and Gemini spend.
+8. Add retention cleanup and operational alerting, and test backup/restore procedures.
+9. Re-run load and security tests after infrastructure or schema changes.
+
+No benchmark in the current project proves that the deployed stack can already sustain 10,000 reports/day. These are scaling recommendations, not measured performance results.

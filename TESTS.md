@@ -1,226 +1,67 @@
+﻿# Meterline Test Inventory
 
-# Meterline Engine Tests
+## Automated test summary
 
-## Run commands
+Latest verified local run: 103 unit/component tests across 13 files, plus 4 Playwright end-to-end tests. Re-run the commands below after any code changes.
 
-Run all tests:
+| Test file | Tests | Main coverage |
+|---|---:|---|
+| `src/components/results-dashboard.test.tsx` | 4 | Dashboard states, recommendations, zero savings, malformed session data |
+| `src/components/save-report-button.test.tsx` | 5 | Private save, sharing, errors, consent, public URL copy |
+| `src/components/workload-form.test.tsx` | 8 | Accessible form, add/remove, 10-workload cap, AI fallback, validation, draft persistence |
+| `src/lib/workload-schema.test.ts` | 11 | Valid workloads, numeric boundaries, provider/model matching, invalid values |
+| `src/lib/intake/tests/client-mapping.test.ts` | 8 | Provider/model mapping, unknown models, safe defaults, inferred metadata |
+| `src/lib/intake/tests/output-schema.test.ts` | 10 | Gemini output structure, required fields, workload count, invalid values |
+| `src/lib/intake/tests/request-schema.test.ts` | 5 | Intake request validation and description size limits |
+| `src/lib/pricing/schema.test.ts` | 10 | Catalog integrity, six providers, 17 models, pricing and date validation |
+| `src/lib/pricing/engine/calculations.test.ts` | 7 | Token volumes, input/output cost, multiple workloads, rounding |
+| `src/lib/pricing/engine/optimizations.test.ts` | 14 | Model selection, caching, batch, routing, committed capacity, no double-counting |
+| `src/lib/reports/request-body.test.ts` | 6 | Body-size limits, malformed UTF-8, empty and invalid requests |
+| `src/lib/results/dashboard-utils.test.ts` | 8 | Optimization categories, savings thresholds and dashboard labels |
+| `src/lib/security/client-ip.test.ts` | 7 | IPv4/IPv6, malformed and missing IPs, forwarded-chain rejection |
 
+## Cost engine coverage
+
+The deterministic engine tests cover baseline token-cost calculations and optimization scenarios. They verify quality-tier eligibility, caching and batch pricing availability, routing assumptions, committed-capacity discounts, zero-spend handling, multiple workloads, and that optimization contributions are not double-counted.
+
+Test pricing fixtures are synthetic. Passing tests proves calculation behavior against those fixtures; it does not independently verify live provider prices or real-world model quality.
+
+## AI intake validation
+
+Gemini is used to extract workload details. The application validates the returned structure before mapping it into editable form fields. Tests cover missing fields, invalid values, unsupported or unknown models, excessive workload counts, and safe fallback behavior. Cost calculations remain deterministic and are not delegated to Gemini.
+
+## End-to-end tests
+
+Playwright covers the primary browser flow and should be run against the local application. The current suite contains four E2E tests. These tests do not replace live integration checks against configured Supabase, Gemini, Resend, or Redis services.
+
+## Security and request validation
+
+Automated coverage includes request-body limits, client-IP parsing, and a post-build scan for configured server secrets in `.next/static`. The secret scan only checks values available in the local environment; it is not a substitute for reviewing Git history, deployment settings, or provider key rotation.
+
+## Commands
+
+```bash
+npm run lint
+npx tsc --noEmit
 npm test
-
-Run engine tests:
-
-npx vitest run src/lib/pricing/engine
-
-TypeScript validation:
-
-npx tsc --noEmit
-
-## Coverage
-
-| Test file | Coverage |
-|---|---|
-| calculations.test.ts | Token volume, cost, rounding, multiple lines |
-| optimizations.test.ts | Eligibility, downgrade, caching, batch, routing, committed capacity, zero spend, double counting |
-
-## Required scenarios
-
-1. Input and output token calculations.
-2. Baseline pricing.
-3. Quality eligibility.
-4. Frontier-only protection.
-5. Cache read/write pricing.
-6. Batch-eligible request pricing.
-7. Routing split.
-8. Committed capacity discount.
-9. Double-count prevention.
-10. Zero-spend handling.
-11. Multiple workload lines.
-
-## Test pricing
-
-Synthetic pricing fixtures are used for unit tests.
-They must not be interpreted as current provider prices.
-
-
-
-## Phase 5 tests
-
-### Request validation
-- Valid description accepted.
-- Empty description rejected.
-- Missing description rejected.
-- Description over 3000 characters rejected.
-- Unexpected properties rejected.
-
-### Extraction validation
-- Valid structured JSON accepted.
-- Missing fields represented as null.
-- Negative token counts rejected.
-- Invalid task types rejected.
-- Invalid quality requirements rejected.
-- Invalid percentage values rejected.
-- More than 10 workloads rejected.
-
-### API tests still required
-- Gemini timeout returns fallback.
-- Gemini unavailable returns fallback.
-- Malformed JSON returns fallback.
-- Invalid model requires user selection.
-- Rate-limited requests do not call Gemini.
-- Daily budget prevents additional AI calls.
-- Redis failure prevents AI calls.
-
-### UI tests still required
-- Extracted fields are editable.
-- Inferred fields are visually identified.
-- Missing fields require user attention.
-- Manual entry works without Gemini.
-- Extraction never automatically triggers calculation.
-
-### Extraction-to-form mapping
-
-- Recognized provider and model mapping.
-- Provider inference from a recognized model.
-- Unknown model handling.
-- Provider/model mismatch handling.
-- Safe defaults for missing extracted values.
-- Inferred and missing field metadata.
-- Extracted and fallback workload labels.
-
-## Phase 5: Natural-language intake validation
-
-The intake test suite covers:
-
-- Request schema validation.
-- Structured extraction output validation.
-- Client mapping of extracted fields.
-- Provider and model mapping.
-- Unknown model handling.
-- Missing and inferred field handling.
-
-## Phase 6: Results dashboard utilities
-
-`src/lib/results/dashboard-utils.test.ts` covers:
-
-- All four savings chart categories are included.
-- Committed capacity is excluded from chart data.
-- Positive savings detection.
-- Zero-savings detection.
-- High-savings CTA classification.
-- Low-savings CTA classification.
-- No-bill CTA classification.
-- Standard CTA classification.
-
-## Current unit test inventory
-
-| Test file | Tests |
-|---|---:|
-| calculations.test.ts | 7 |
-| optimizations.test.ts | 14 |
-| pricing/schema.test.ts | 10 |
-| workload-schema.test.ts | 9 |
-| intake/request-schema.test.ts | 5 |
-| intake/output-schema.test.ts | 10 |
-| intake/client-mapping.test.ts | 8 |
-| results/dashboard-utils.test.ts | 8 |
-| **Total** | **71** |
-
-## Outstanding integration and manual checks
-
-The following are not established by the current unit test suite:
-
-- Actual Gemini extraction with configured credentials.
-- Redis-backed rate limiting and daily usage enforcement.
-- Gemini timeout and unavailable-service behavior.
-- Browser-level extracted-field editing and manual fallback.
-- Full browser workflow across different workloads.
-- Production provider pricing and billing verification.
-- Real-world model quality and performance validation.
-
-A successful production build and unit test run do not replace these operational checks.
-
-## Phase 7: Reports, sharing, and lead capture
-
-### Automated request-body tests
-
-File: `src/lib/reports/request-body.test.ts`
-
-Six tests verify:
-
-1. Accepting a request within the configured byte limit.
-2. Rejecting a request exceeding its declared Content-Length.
-3. Rejecting an oversized streamed body without Content-Length.
-4. Rejecting malformed UTF-8.
-5. Accepting an empty request body.
-6. Rejecting an invalid Content-Length header.
-
-### Full automated test suite
-
-Latest local validation:
-
-- Test files: 9 passed.
-- Tests: 77 passed.
-- Vitest version: 5.1.2.
-
-Run:
-
-```bash
-npx vitest run
-```
-
-### Static and build validation
-
-The following checks have previously passed for the Phase 7 implementation:
-
-```bash
-npx eslint .
-npx tsc --noEmit
+npm run test:e2e
 npm run build
-git diff --check
+npm run check:client-secrets
 ```
 
-Rerun them after the final documentation and code changes before considering the phase locally complete.
+## CI
 
-### Manual Phase 7 integration checks
+GitHub Actions is configured to install dependencies, run linting and TypeScript checks, execute unit tests and Playwright, build the application, and scan the client bundle. A local pass does not prove that the remote GitHub Actions workflow has passed; verify the workflow after pushing.
 
-The following workflows have been manually verified:
+## Manual integration checks still required
 
-| Check | Result |
-|---|---|
-| Save a report to Supabase | Passed |
-| Generate a unique public identifier | Passed |
-| Store management-token hash rather than raw token | Passed |
-| Enable public sharing | Passed |
-| Open public report in another browser session | Passed |
-| Disable sharing and make the public report unavailable | Passed |
-| Reject private report lead submissions | Passed |
-| Reject invalid email addresses | Passed |
-| Reject missing transactional consent | Passed |
-| Store lead linked to the correct report | Passed |
-| Record consent and consent timestamp | Passed |
-| Deliver transactional email through Resend | Passed |
-| Preserve saved lead when email delivery is unsuccessful | Designed into API; failure path still requires explicit testing |
+- Verify Gemini extraction with a real configured API key and confirm manual editing remains available after failure.
+- Verify Supabase report save, private/public access, and management-token behavior.
+- Verify Resend delivery using a verified sender.
+- Verify Redis-backed rate limits and daily Gemini usage protection.
+- Verify public report privacy, lead consent, and social preview metadata.
+- Verify the deployed application in a fresh browser session.
 
-### Database security checks
+## Current limitations
 
-- RLS enabled on `reports`.
-- RLS enabled on `leads`.
-- No anonymous or authenticated policies exposing these tables directly.
-- Public report API uses an explicit response-field allowlist.
-- Public report responses exclude lead contact details and management-token hashes.
-
-### Remaining production checks
-
-The following are not established by local unit tests or development-mode manual testing:
-
-- Production Redis rate-limit enforcement and HTTP 429 responses.
-- Production environment-variable configuration.
-- Resend delivery from a verified production domain.
-- Production deployment and public report behavior.
-- Request-size enforcement through the deployed hosting infrastructure.
-- Data retention, deletion, and operational monitoring.
-- Actual provider billing and real-world model quality validation.
-
-Development mode intentionally bypasses Redis rate limiting. Production behavior must be tested in a production environment.
-
-A passing test suite and successful local build do not replace production integration and operational checks.
+No automated test suite can prove the accuracy of provider pricing, model quality for a customer's task, successful third-party delivery under all conditions, or production deployment configuration. These require source verification and manual integration testing.
